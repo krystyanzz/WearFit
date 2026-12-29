@@ -80,6 +80,7 @@ data class ActiveExerciseUi(
     val targetReps: String,
     val restSeconds: Int,
     val previousBestHint: String?,
+    val previousSets: Map<Int, String> = emptyMap(),
     val baseline: ExerciseRecordBaseline = ExerciseRecordBaseline(),
     val sets: List<ActiveSetUi>
 )
@@ -335,6 +336,7 @@ class WearFitViewModel(
                 targetReps = template?.targetReps ?: "8-12",
                 restSeconds = template?.restSeconds ?: 90,
                 previousBestHint = hint,
+                previousSets = previousSetLabels(lastSessionSets),
                 baseline = baseline,
                 sets = loggedSets.sortedBy { it.setNumber }.map { set ->
                     ActiveSetUi(
@@ -807,10 +809,16 @@ class WearFitViewModel(
             targetReps = targetReps,
             restSeconds = restSeconds,
             previousBestHint = buildPreviousBestHint(lastSets),
+            previousSets = previousSetLabels(lastSets),
             baseline = baseline,
             sets = setsUi
         )
     }
+
+    private fun previousSetLabels(sets: List<LoggedSetEntity>) =
+        sets.filter { it.completed }.associate {
+            it.setNumber to "${formatWeight(it.weightKg).replace('.', ',')} × ${it.reps}"
+        }
 
     private fun buildPreviousBestHint(lastSets: List<LoggedSetEntity>): String? {
         val best = lastSets

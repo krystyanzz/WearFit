@@ -1,5 +1,7 @@
 package com.wearfit.app.ui.screens
 
+import com.wearfit.app.ui.theme.GraphiteElevated
+import com.wearfit.app.ui.theme.rememberReducedMotionEnabled
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -17,7 +19,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wearfit.app.data.ai.UserTrainingProfile
 import com.wearfit.app.ui.CoachReveal
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,7 +36,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -78,7 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wearfit.app.data.ai.CoachSuggestedPlan
 import com.wearfit.app.data.ai.CoachWorkoutSplit
-import com.wearfit.app.ui.theme.SecondarySteel
+import com.wearfit.app.ui.theme.MutedSlate
 import com.wearfit.app.ui.theme.SportCoral
 import kotlinx.coroutines.delay
 
@@ -137,7 +137,12 @@ fun CoachScreen(
     var hintIndex by rememberSaveable { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(state.rotatingHints) {
+    val reducedMotion = rememberReducedMotionEnabled()
+    LaunchedEffect(reducedMotion, state.reveal) {
+        if (reducedMotion) state.reveal?.let { onFinishReveal(it.messageId) }
+    }
+    LaunchedEffect(state.rotatingHints, reducedMotion) {
+        if (reducedMotion) return@LaunchedEffect
         if (state.rotatingHints.size <= 1) return@LaunchedEffect
         while (true) {
             delay(4_500L)
@@ -176,7 +181,7 @@ fun CoachScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -184,7 +189,7 @@ fun CoachScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (state.messages.isNotEmpty()) {
                     IconButton(onClick = { confirmClear = true }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Limpar conversa", tint = SecondarySteel)
+                        Icon(Icons.Default.Delete, contentDescription = "Limpar conversa", tint = MutedSlate)
                     }
                 }
                 IconButton(onClick = onRotateSuggestions) {
@@ -208,16 +213,15 @@ fun CoachScreen(
             val chips = remember(state.userProfile) { state.userProfile.toDisplayChips() }
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items(chips, key = { it }, contentType = { "profile" }) { chip ->
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
-                        Text(chip, Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        Text(chip, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
@@ -255,6 +259,7 @@ fun CoachScreen(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(state.quickSuggestions, key = { it }) { name ->
                                 FilterChip(
+                                    shape = RoundedCornerShape(6.dp),
                                     selected = false,
                                     onClick = { onSendPrompt("Quero uma carteira semanal no estilo de $name") },
                                     label = { Text(name, maxLines = 1) }
@@ -272,7 +277,7 @@ fun CoachScreen(
             ) { msg ->
                 CoachMessageBubble(
                     message = msg,
-                    reveal = state.reveal?.takeIf { it.messageId == msg.id },
+                    reveal = if (reducedMotion) null else state.reveal?.takeIf { it.messageId == msg.id },
                     onFinishReveal = onFinishReveal,
                     userPlansCount = userPlansCount,
                     onQuickReply = onSendPrompt,
@@ -291,7 +296,7 @@ fun CoachScreen(
                 item(key = "loading", contentType = "loading") {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(vertical = 4.dp)
                     ) {
                         CircularProgressIndicator(
@@ -309,26 +314,10 @@ fun CoachScreen(
             }
         }
 
-        if (state.messages.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(bottom = 6.dp)
-            ) {
-                items(state.quickSuggestions.take(6), key = { "bar_$it" }) { name ->
-                    FilterChip(
-                        selected = false,
-                        onClick = { onSendPrompt("Quero uma carteira semanal no estilo de $name") },
-                        label = { Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                    )
-                }
-            }
-        }
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -343,10 +332,10 @@ fun CoachScreen(
                     )
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = GraphiteElevated,
+                    focusedContainerColor = GraphiteElevated,
                     unfocusedBorderColor = MaterialTheme.colorScheme.outline,
                     focusedBorderColor = MaterialTheme.colorScheme.primary
                 ),
@@ -358,7 +347,7 @@ fun CoachScreen(
             FilledIconButton(
                 onClick = { submit() },
                 enabled = inputText.isNotBlank() && !state.isLoading,
-                shape = CircleShape,
+                shape = RoundedCornerShape(12.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
@@ -379,6 +368,7 @@ fun CoachScreen(
             },
             confirmButton = {
                 Button(
+                    shape = RoundedCornerShape(12.dp),
                     onClick = {
                         onApplySplit(split, true)
                         splitPendingApply = null
@@ -447,7 +437,7 @@ private fun CoachMessageBubble(
             } else {
                 MaterialTheme.colorScheme.surfaceVariant
             },
-            shape = RoundedCornerShape(18.dp)
+            shape = RoundedCornerShape(16.dp)
         ) {
             val content = if (reveal == null) Modifier else Modifier.clickable(
                 onClickLabel = "Mostrar resposta completa"
@@ -461,7 +451,7 @@ private fun CoachMessageBubble(
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
-                modifier = content.padding(horizontal = 14.dp, vertical = 10.dp)
+                modifier = content.padding(horizontal = 16.dp, vertical = 12.dp)
             )
         }
 
@@ -516,8 +506,7 @@ private fun MultiDaySplitCard(
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = RoundedCornerShape(16.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -538,15 +527,16 @@ private fun MultiDaySplitCard(
                 Text(
                     text = cmpText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = SecondarySteel
+                    color = MutedSlate
                 )
             }
 
             if (split.days.size > 1) {
                 Spacer(modifier = Modifier.height(10.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(split.days, key = { idx, d -> "${d.dayLabel}_$idx" }) { idx, day ->
                         FilterChip(
+                            shape = RoundedCornerShape(6.dp),
                             selected = idx == safeIndex,
                             onClick = { selectedDayIndex = idx },
                             label = { Text(day.dayLabel, style = MaterialTheme.typography.labelSmall) }
@@ -627,7 +617,7 @@ private fun MultiDaySplitCard(
                     Text(
                         text = "Adaptar para meus $userPlansCount dias",
                         style = MaterialTheme.typography.labelMedium,
-                        color = SecondarySteel
+                        color = MutedSlate
                     )
                 }
             }
@@ -650,13 +640,14 @@ private fun CoachSettingsDialog(
         onDismissRequest = onDismiss,
         title = { Text("Preferências do Coach") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = "O servidor tem prioridade. Sem conexão, o Coach usa as carteiras offline.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
+                    shape = RoundedCornerShape(12.dp),
                     value = proxy,
                     onValueChange = { proxy = it },
                     label = { Text("Servidor do Coach (opcional)") },
@@ -664,6 +655,7 @@ private fun CoachSettingsDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
+                    shape = RoundedCornerShape(12.dp),
                     value = apiKey,
                     onValueChange = { apiKey = it },
                     label = { Text("Chave pessoal (opcional)") },

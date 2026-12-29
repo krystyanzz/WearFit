@@ -1,5 +1,10 @@
 package com.wearfit.app.ui
 
+import com.wearfit.app.ui.theme.IvoryPrimary
+import com.wearfit.app.ui.theme.GraphiteHairline
+import com.wearfit.app.ui.theme.GraphiteBg
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.Column
 import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
@@ -163,27 +168,30 @@ fun WearFitApp(viewModel: WearFitViewModel) {
         modifier = if (showTutorial) Modifier.clearAndSetSemantics { } else Modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp
-            ) {
-                WearFitTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        modifier = if (tab == WearFitTab.COACH) {
-                            Modifier.onGloballyPositioned { coachTabBounds = it.boundsInRoot() }
-                        } else Modifier,
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = SportCoral.copy(alpha = 0.16f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+            Column {
+                HorizontalDivider(thickness = 1.dp, color = GraphiteHairline)
+                NavigationBar(
+                    containerColor = GraphiteBg,
+                    tonalElevation = 0.dp
+                ) {
+                    WearFitTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            modifier = if (tab == WearFitTab.COACH) {
+                                Modifier.onGloballyPositioned { coachTabBounds = it.boundsInRoot() }
+                            } else Modifier,
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = SportCoral,
+                                selectedTextColor = IvoryPrimary,
+                                indicatorColor = SportCoral.copy(alpha = 0.14f),
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -231,9 +239,13 @@ fun WearFitApp(viewModel: WearFitViewModel) {
                     onSaveSettings = viewModel::updateCoachSettings
                 )
 
-                WearFitTab.PROGRESS -> ProgressScreen(summary = overallProgress)
+                WearFitTab.PROGRESS -> ProgressScreen(
+                    summary = overallProgress,
+                    onGoToPlans = { selectedTab = WearFitTab.PLANS }
+                )
 
                 WearFitTab.HISTORY -> HistoryScreen(
+                    onGoToPlans = { selectedTab = WearFitTab.PLANS },
                     sessions = sessions,
                     onAutoSync = viewModel::autoSyncRecentSessions,
                     onSyncSession = viewModel::syncSessionHealthMetrics,

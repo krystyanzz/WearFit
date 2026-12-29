@@ -1,5 +1,6 @@
 package com.wearfit.app.ui.components
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
@@ -114,6 +115,7 @@ fun ExercisePickerSheet(
     }
 
     ModalBottomSheet(
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface
@@ -238,6 +240,7 @@ private fun BrowseStep(
 ) {
     Column {
         OutlinedTextField(
+            shape = RoundedCornerShape(12.dp),
             value = query,
             onValueChange = onQueryChange,
             placeholder = { Text("Buscar entre 873 exercícios...") },
@@ -288,6 +291,7 @@ private fun BrowseStep(
 
             item(key = "header:custom", contentType = "custom") {
                 OutlinedButton(
+                    shape = RoundedCornerShape(12.dp),
                     onClick = onCreateCustom,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -337,6 +341,7 @@ private fun FilterChipRow(
     ) {
         item(key = "") {
             FilterChip(
+                shape = RoundedCornerShape(6.dp),
                 selected = selected.isEmpty(),
                 onClick = { onSelect("") },
                 label = { Text(allLabel) }
@@ -344,6 +349,7 @@ private fun FilterChipRow(
         }
         items(visibleOptions, key = { it }) { option ->
             FilterChip(
+                shape = RoundedCornerShape(6.dp),
                 selected = option == selected,
                 onClick = { onSelect(option) },
                 label = { Text(label(option)) }
@@ -367,7 +373,7 @@ private fun ExerciseResultCard(
     }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -445,6 +451,7 @@ private fun ConfigureStep(
             onRestChange = { rest = it }
         )
         Button(
+            shape = RoundedCornerShape(12.dp),
             onClick = {
                 if (validSets != null && validRest != null) {
                     onConfirm(validSets, reps.trim(), validRest)
@@ -480,6 +487,7 @@ private fun CustomStep(
 
     FormColumn {
         OutlinedTextField(
+            shape = RoundedCornerShape(12.dp),
             value = name,
             onValueChange = { name = it },
             label = { Text("Nome do exercício") },
@@ -491,6 +499,7 @@ private fun CustomStep(
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
+            shape = RoundedCornerShape(12.dp),
             value = muscleGroup,
             onValueChange = { muscleGroup = it },
             label = { Text("Grupo muscular (opcional)") },
@@ -504,6 +513,7 @@ private fun CustomStep(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(muscleLabels, key = { it }) { label ->
                 FilterChip(
+                    shape = RoundedCornerShape(6.dp),
                     selected = label == muscleGroup,
                     onClick = { muscleGroup = label },
                     label = { Text(label) }
@@ -521,6 +531,7 @@ private fun CustomStep(
             )
         }
         Button(
+            shape = RoundedCornerShape(12.dp),
             onClick = {
                 if (validSets != null && validRest != null) {
                     onConfirm(
@@ -568,6 +579,7 @@ private fun PlanConfigFields(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(
+                shape = RoundedCornerShape(12.dp),
                 value = sets,
                 onValueChange = { onSetsChange(it.filter(Char::isDigit).take(2)) },
                 label = { Text("Séries") },
@@ -581,6 +593,7 @@ private fun PlanConfigFields(
                 modifier = Modifier.weight(1f)
             )
             OutlinedTextField(
+                shape = RoundedCornerShape(12.dp),
                 value = reps,
                 onValueChange = onRepsChange,
                 label = { Text("Repetições") },
@@ -592,6 +605,7 @@ private fun PlanConfigFields(
             )
         }
         OutlinedTextField(
+            shape = RoundedCornerShape(12.dp),
             value = rest,
             onValueChange = { onRestChange(it.filter(Char::isDigit).take(3)) },
             label = { Text("Descanso (segundos)") },

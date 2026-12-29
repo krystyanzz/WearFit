@@ -1,15 +1,17 @@
 package com.wearfit.app.ui.screens
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import com.wearfit.app.ui.components.TrainingEmptyState
+import com.wearfit.app.ui.components.TrainingMetric
+import com.wearfit.app.ui.components.MetricStrip
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,12 +20,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,7 +31,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -48,7 +46,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wearfit.app.domain.ExerciseProgressSummary
@@ -85,10 +82,11 @@ private enum class ProgressMetric(val label: String) {
 @Composable
 fun ProgressScreen(
     summary: OverallProgressSummary,
+    onGoToPlans: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (summary.exerciseSummaries.isEmpty()) {
-        EmptyProgress(modifier)
+        TrainingEmptyState("Acompanhe sua evolução", "Registre seu primeiro treino para comparar cargas, volume e recordes por exercício.", onGoToPlans, modifier)
         return
     }
 
@@ -102,7 +100,7 @@ fun ProgressScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         item(key = "header", contentType = "header") {
             Text(
@@ -113,20 +111,21 @@ fun ProgressScreen(
         }
 
         item(key = "overview", contentType = "overview") {
-            OverviewCards(summary, Modifier.padding(horizontal = 16.dp))
+            OverviewCards(summary, Modifier.padding(horizontal = 20.dp))
         }
 
         if (summary.weeklyMuscleIntensity.isNotEmpty()) {
             item(key = "muscle_heatmap", contentType = "heatmap") {
                 Card(
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                        .padding(horizontal = 20.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
                             text = "Mapa muscular (7 dias)",
@@ -146,7 +145,7 @@ fun ProgressScreen(
 
         item(key = "exercises", contentType = "exercises") {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(
@@ -155,6 +154,7 @@ fun ProgressScreen(
                     contentType = { "exercise" }
                 ) { exercise ->
                     FilterChip(
+                        shape = RoundedCornerShape(6.dp),
                         selected = exercise.exerciseKey == selectedExercise.exerciseKey,
                         onClick = { selectedKey = exercise.exerciseKey },
                         label = { Text(exercise.exerciseName, maxLines = 1) }
@@ -164,7 +164,7 @@ fun ProgressScreen(
         }
 
         item(key = "records", contentType = "records") {
-            RecordCards(selectedExercise, Modifier.padding(horizontal = 16.dp))
+            RecordCards(selectedExercise, Modifier.padding(horizontal = 20.dp))
         }
 
         item(key = "chart", contentType = "chart") {
@@ -172,7 +172,7 @@ fun ProgressScreen(
                 selectedExercise = selectedExercise,
                 selectedMetric = selectedMetric,
                 onMetricSelected = { selectedMetric = it },
-                modifier = Modifier.padding(horizontal = 16.dp)
+                modifier = Modifier.padding(horizontal = 20.dp)
             )
         }
 
@@ -181,7 +181,7 @@ fun ProgressScreen(
                 text = "Sessões (${selectedExercise.totalSessions})",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 16.dp)
+                modifier = Modifier.padding(horizontal = 20.dp)
             )
         }
 
@@ -190,107 +190,32 @@ fun ProgressScreen(
             key = { it.sessionId },
             contentType = { "session" }
         ) { point ->
-            SessionPointCard(point, Modifier.padding(horizontal = 16.dp))
+            SessionPointCard(point, Modifier.padding(horizontal = 20.dp))
         }
-    }
-}
-
-@Composable
-private fun EmptyProgress(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.ShowChart,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Text("Seu progresso começa aqui", style = MaterialTheme.typography.titleMedium)
-        Text(
-            text = "Conclua um treino para acompanhar seus recordes e a evolução de cada exercício.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
     }
 }
 
 @Composable
 private fun OverviewCards(summary: OverallProgressSummary, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatRow {
-            StatCard("Últimos 7 dias", formatWorkouts(summary.workoutsLast7Days), Modifier.weight(1f).fillMaxHeight())
-            StatCard("Últimos 30 dias", formatWorkouts(summary.workoutsLast30Days), Modifier.weight(1f).fillMaxHeight())
-        }
-        StatCard(
-            label = "Volume (30d)",
-            value = formatKg(summary.totalVolumeLast30DaysKg, fractionDigits = 0),
-            modifier = Modifier.fillMaxWidth()
+    Column(modifier) {
+        MetricStrip(
+            TrainingMetric(summary.workoutsLast7Days.toString(), "Treinos · 7d"),
+            TrainingMetric(summary.workoutsLast30Days.toString(), "Treinos · 30d"),
+            TrainingMetric(formatNumber(summary.totalVolumeLast30DaysKg, 0), "Kg · 30d")
         )
     }
 }
 
 @Composable
 private fun RecordCards(exercise: ExerciseProgressSummary, modifier: Modifier = Modifier) {
-    val isBodyweight = exercise.bestWeightKg == 0.0
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "Recordes pessoais",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-        StatRow {
-            StatCard(
-                label = "Maior Carga",
-                value = if (isBodyweight) "Peso corporal" else formatKg(exercise.bestWeightKg),
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-            if (isBodyweight) {
-                StatCard("Máx. Reps", "${exercise.maxBodyweightReps} reps", Modifier.weight(1f).fillMaxHeight())
-            } else {
-                StatCard(
-                    label = "1RM Estimado (Epley)",
-                    value = formatKg(exercise.bestEstimated1RmKg),
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-            }
-        }
-    }
-}
-
-/** Linha de cards com a altura do mais alto. */
-@Composable
-private fun StatRow(content: @Composable RowScope.() -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        content = content
-    )
-}
-
-@Composable
-private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = modifier
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Recordes pessoais", style = MaterialTheme.typography.titleMedium)
+        if (exercise.bestWeightKg == 0.0) {
+            MetricStrip(TrainingMetric(exercise.maxBodyweightReps.toString(), "Repetições com peso corporal"))
+        } else {
+            MetricStrip(
+                TrainingMetric(formatKg(exercise.bestWeightKg), "Maior carga"),
+                TrainingMetric(formatKg(exercise.bestEstimated1RmKg), "1RM est. (Epley)")
             )
         }
     }
@@ -308,10 +233,11 @@ private fun ChartCard(
     }
 
     Card(
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(20.dp)) {
             Text(
                 text = "Evolução (kg)",
                 style = MaterialTheme.typography.titleMedium,
@@ -330,6 +256,7 @@ private fun ChartCard(
             ) {
                 ProgressMetric.entries.forEach { metric ->
                     FilterChip(
+                        shape = RoundedCornerShape(6.dp),
                         selected = metric == selectedMetric,
                         onClick = { onMetricSelected(metric) },
                         label = { Text(metric.label) }
@@ -362,6 +289,7 @@ private fun ChartCard(
 private class ChartSeries(
     val xFractions: FloatArray,
     val yFractions: FloatArray,
+    val maxIndex: Int,
     /** Rótulos do eixo Y, de baixo para cima. */
     val gridLabels: List<String>,
     /** Índice do ponto e texto, em ordem de prioridade: último, máximo, mínimo. */
@@ -412,6 +340,7 @@ private fun buildChartSeries(
 
     return ChartSeries(
         xFractions = xFractions,
+        maxIndex = maxIndex,
         yFractions = FloatArray(values.size) { ((values[it] - axisMin) / axisRange).toFloat() },
         gridLabels = List(GRID_LINES) { formatNumber(axisMin + axisRange * it / (GRID_LINES - 1)) },
         valueLabels = listOf(lastIndex, maxIndex, minIndex).distinct().map { it to formatNumber(values[it]) },
@@ -430,7 +359,7 @@ private fun ProgressLineChart(
     description: String,
     modifier: Modifier = Modifier
 ) {
-    val lineColor = MaterialTheme.colorScheme.primary
+    val lineColor = SportCoral
     val gridColor = MaterialTheme.colorScheme.outline
     val axisTextColor = MaterialTheme.colorScheme.onSurfaceVariant
     val valueTextColor = MaterialTheme.colorScheme.onSurface
@@ -492,11 +421,14 @@ private fun ProgressLineChart(
             }
             areaPath.lineTo(pointAt(lastIndex).x, plot.bottom)
             areaPath.close()
-            drawPath(areaPath, lineColor, alpha = 0.16f)
+            drawPath(areaPath, Brush.verticalGradient(
+                listOf(lineColor.copy(alpha = .20f), lineColor.copy(alpha = 0f)),
+                startY = plot.top, endY = plot.bottom
+            ))
             drawPath(
                 path = linePath,
                 color = lineColor,
-                style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
         }
 
@@ -508,6 +440,11 @@ private fun ProgressLineChart(
             drawCircle(surfaceColor, radius = 7.dp.toPx(), center = center)
             drawCircle(lineColor, radius = 5.dp.toPx(), center = center)
         }
+
+        val peak = pointAt(series.maxIndex)
+        drawCircle(lineColor, 8.dp.toPx(), peak, style = Stroke(2.dp.toPx()))
+        drawCircle(surfaceColor, 7.dp.toPx(), peak)
+        drawCircle(lineColor, 4.dp.toPx(), peak)
 
         val bounds = Rect(plot.left, 0f, size.width, plot.bottom)
         val placedValues = ArrayList<Rect>(valueTexts.size)
@@ -575,6 +512,7 @@ private fun SessionPointCard(point: ExerciseSessionPoint, modifier: Modifier = M
             .format(fullDateFormatter)
     }
     Card(
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier.fillMaxWidth()
     ) {
@@ -624,8 +562,6 @@ private fun SessionMetric(label: String, value: String, modifier: Modifier = Mod
         )
     }
 }
-
-private fun formatWorkouts(count: Int): String = if (count == 1) "1 treino" else "$count treinos"
 
 private fun formatNumber(value: Double, fractionDigits: Int = 1): String =
     NumberFormat.getNumberInstance(ptBr).apply { maximumFractionDigits = fractionDigits }.format(value)

@@ -1,7 +1,14 @@
 package com.wearfit.app.ui.screens
 
+import androidx.compose.foundation.background
+import java.util.Locale
+import java.time.temporal.TemporalAdjusters
+import java.time.DayOfWeek
+import java.time.LocalDate
+import com.wearfit.app.ui.theme.MutedSlate
+import com.wearfit.app.ui.theme.SecondarySteel
+import com.wearfit.app.ui.components.TrainingEmptyState
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -54,6 +60,7 @@ private val sessionDateFormatter = DateTimeFormatter.ofPattern("dd/MM • HH:mm"
 @Composable
 fun HistoryScreen(
     sessions: List<WorkoutSessionWithSets>,
+    onGoToPlans: () -> Unit,
     onAutoSync: () -> Unit,
     onSyncSession: (WorkoutSessionEntity) -> Unit,
     onDeleteSession: (WorkoutSessionEntity) -> Unit,
@@ -65,43 +72,57 @@ fun HistoryScreen(
     LaunchedEffect(Unit) { onAutoSync() }
 
     if (sessions.isEmpty()) {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = Icons.Default.History,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text("Sem treinos ainda", style = MaterialTheme.typography.titleMedium)
-        }
+        TrainingEmptyState(
+            "Seu histórico começa aqui",
+            "Salve um treino para rever suas séries e comparar o esforço com os batimentos do Galaxy Watch 4.",
+            onGoToPlans, modifier
+        )
         return
+    }
+
+    val zone = ZoneId.systemDefault()
+    val monday = LocalDate.now(zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val periods = remember(sessions, zone, monday) {
+        val locale = Locale.forLanguageTag("pt-BR")
+        val month = DateTimeFormatter.ofPattern("MMMM yyyy", locale)
+        sessions.sortedByDescending { it.session.startedAt }.groupBy {
+            val date = Instant.ofEpochMilli(it.session.startedAt).atZone(zone).toLocalDate()
+            when {
+                date >= monday -> "ESTA SEMANA"
+                date >= monday.minusWeeks(1) -> "SEMANA PASSADA"
+                else -> date.format(month).uppercase(locale)
+            }
+        }
     }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "header", contentType = "header") {
             Text("Histórico", style = MaterialTheme.typography.headlineMedium)
         }
 
-        items(sessions, key = { it.session.id }, contentType = { "session" }) { item ->
-            val expanded = expandedSessionId == item.session.id
-            CleanHistoryCard(
-                sessionWithSets = item,
-                expanded = expanded,
-                onToggleExpand = { expandedSessionId = if (expanded) null else item.session.id },
-                onSync = { onSyncSession(item.session) },
-                onRequestDelete = { sessionToDelete = item.session }
-            )
+        periods.forEach { (period, group) ->
+            item(key = period, contentType = "period") {
+                Column(Modifier.padding(top = 12.dp)) {
+                    Text(period, style = MaterialTheme.typography.labelMedium)
+                    val count = if (group.size == 1) "1 sessão" else "${group.size} sessões"
+                    Text("$count · ${group.sumOf { it.totalVolumeKg }.toInt()} kg", color = MutedSlate,
+                        style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            items(group, key = { it.session.id }, contentType = { "session" }) { item ->
+                val expanded = expandedSessionId == item.session.id
+                CleanHistoryCard(
+                    sessionWithSets = item,
+                    expanded = expanded,
+                    onToggleExpand = { expandedSessionId = if (expanded) null else item.session.id },
+                    onSync = { onSyncSession(item.session) },
+                    onRequestDelete = { sessionToDelete = item.session }
+                )
+            }
         }
     }
 
@@ -148,8 +169,7 @@ private fun CleanHistoryCard(
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = RoundedCornerShape(16.dp),
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onToggleExpand)
@@ -172,6 +192,11 @@ private fun CleanHistoryCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                session.avgHeartRateBpm?.let { bpm ->
+                    Text("$bpm BPM", Modifier.background(SecondarySteel.copy(alpha = .12f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp), color = SecondarySteel,
+                        style = MaterialTheme.typography.labelMedium)
                 }
                 Box {
                     IconButton(onClick = { menuOpen = true }) {
@@ -198,14 +223,11 @@ private fun CleanHistoryCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 MetricCol(value = "${durationMin}m", label = "Tempo")
                 MetricCol(value = "${sessionWithSets.totalVolumeKg.toInt()} kg", label = "Volume")
                 MetricCol(value = "${sessionWithSets.completedSetsCount}", label = "Séries")
-                session.avgHeartRateBpm?.let { bpm ->
-                    MetricCol(value = "$bpm", label = "BPM")
-                }
                 session.activeCaloriesKcal?.let { kcal ->
                     MetricCol(value = "$kcal", label = "Kcal")
                 }
@@ -221,7 +243,7 @@ private fun CleanHistoryCard(
                             val tag = if (s.setType != SetType.WORKING) "${s.setType.shortLabel} " else ""
                             "$tag${w}×${s.reps}"
                         }
-                        Text(exerciseName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(exerciseName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                         Text(summary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(modifier = Modifier.height(6.dp))
                     }

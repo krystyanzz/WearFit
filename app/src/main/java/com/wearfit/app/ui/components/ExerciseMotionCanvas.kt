@@ -1,8 +1,8 @@
 package com.wearfit.app.ui.components
 
+import com.wearfit.app.ui.theme.rememberReducedMotionEnabled
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -27,8 +27,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.wearfit.app.data.catalog.ExerciseCatalogFormatter.normalizeForSearch
 import com.wearfit.app.ui.components.MovementPattern.*
-import com.wearfit.app.ui.theme.GraphiteOutline
-import com.wearfit.app.ui.theme.SecondarySteel
+import com.wearfit.app.ui.theme.GraphiteHairline
+import com.wearfit.app.ui.theme.MutedSlate
 import com.wearfit.app.ui.theme.SportCoral
 import kotlin.math.*
 
@@ -95,7 +95,8 @@ fun ExerciseMotionPlayer(
         if (machine == null) ExtendedMovementMapper.resolveOrNull(exerciseName, primary.first()) else null
     }
     val pattern = remember(exerciseName, primary) { MovementPatternMapper.resolve(exerciseName, primary.first()) }
-    var paused by rememberSaveable(exerciseName) { mutableStateOf(false) }
+    val reduced = rememberReducedMotionEnabled()
+    var paused by rememberSaveable(exerciseName, reduced) { mutableStateOf(reduced) }
     var elapsed by remember(exerciseName) { mutableLongStateOf(0L) }
     LaunchedEffect(exerciseName, paused) {
         if (paused) return@LaunchedEffect
@@ -117,23 +118,23 @@ fun ExerciseMotionPlayer(
         }
     }
     val figure = remember { Figure() }
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(16.dp)
     Column(modifier.fillMaxWidth().background(Color(0xFF0F131A), shape)
-        .border(1.dp, GraphiteOutline, shape).padding(horizontal = 12.dp)) {
+        .padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(phase, Modifier.weight(1f), color = SportCoral, style = MaterialTheme.typography.labelMedium)
             TextButton(onClick = { paused = !paused }) {
-                Text(if (paused) "Retomar" else "Pausar", color = SecondarySteel)
+                Text(if (paused) "Retomar" else "Pausar", color = MutedSlate)
             }
         }
         Canvas(Modifier.fillMaxWidth().height(2.5.dp)) {
-            drawRect(GraphiteOutline)
+            drawRect(GraphiteHairline)
             drawRect(SportCoral, size = size.copy(width = size.width * (elapsed / 4_000_000_000f)))
         }
         Row(Modifier.padding(bottom = 12.dp).height(178.dp), verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.weight(3f).fillMaxHeight().semantics { contentDescription = exerciseName }) {
                 val floor = size.height * .94f
-                drawLine(GraphiteOutline, Offset(0f, floor), Offset(size.width, floor), 1.dp.toPx())
+                drawLine(GraphiteHairline, Offset(0f, floor), Offset(size.width, floor), 1.dp.toPx())
                 val seconds = elapsed / 1_000_000_000f
                 val progress = when {
                     seconds < 2f -> seconds / 2

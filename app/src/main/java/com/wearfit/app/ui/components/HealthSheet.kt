@@ -1,5 +1,6 @@
 package com.wearfit.app.ui.components
 
+import com.wearfit.app.ui.theme.SecondarySteel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,7 @@ fun HealthSheet(
     modifier: Modifier = Modifier
 ) {
     ModalBottomSheet(
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         modifier = modifier
@@ -54,7 +56,7 @@ fun HealthSheet(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
                     imageVector = if (overview.hasAllPermissions) Icons.Default.CheckCircle else Icons.Default.Watch,
@@ -92,7 +94,7 @@ fun HealthSheet(
             if (overview.hasAnyPermission) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     StatTile(
                         label = "BPM médio (7d)",
@@ -109,10 +111,11 @@ fun HealthSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (overview.availability == HealthAvailability.AVAILABLE && !overview.hasAllPermissions) {
                     Button(
+                        shape = RoundedCornerShape(12.dp),
                         onClick = onRequestPermissions,
                         modifier = Modifier.weight(1f)
                     ) {
@@ -120,6 +123,7 @@ fun HealthSheet(
                     }
                 }
                 OutlinedButton(
+                    shape = RoundedCornerShape(12.dp),
                     onClick = onRefresh,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -142,14 +146,14 @@ private fun StatTile(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 text = value,
                 style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.primary
+                color = SecondarySteel
             )
             Text(
                 text = label,

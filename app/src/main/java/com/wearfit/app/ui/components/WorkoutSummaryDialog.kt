@@ -1,5 +1,17 @@
 package com.wearfit.app.ui.components
 
+import com.wearfit.app.ui.theme.MutedSlate
+import com.wearfit.app.ui.theme.SecondarySteel
+import com.wearfit.app.ui.theme.SportCoral
+import com.wearfit.app.ui.theme.GraphiteBg
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +24,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.wearfit.app.domain.PersonalRecordBadge
@@ -64,115 +74,53 @@ fun WorkoutSummaryDialog(
     var updatePlanChecked by rememberSaveable(summary.sessionId) { mutableStateOf(false) }
     val canUpdatePlan = summary.planWasModified && summary.planId != null
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = { onDismiss(false) },
-        properties = DialogProperties(dismissOnClickOutside = false),
-        title = {
-            Column {
-                Text("Treino Concluído!", fontWeight = FontWeight.Bold)
-                Text(
-                    text = summary.planName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                WorkoutMetrics(summary)
-                WatchMetrics(summary)
-                if (summary.newPrs.isNotEmpty()) {
-                    PersonalRecordsSection(summary.newPrs)
-                }
-                if (canUpdatePlan) {
-                    UpdatePlanCheckbox(
-                        checked = updatePlanChecked,
-                        onCheckedChange = { updatePlanChecked = it }
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onDismiss(canUpdatePlan && updatePlanChecked) }) {
-                Text("Ir para o Histórico")
-            }
-        }
-    )
-}
-
-@Composable
-private fun WorkoutMetrics(summary: WorkoutSummaryUi) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricCard("Duração", "${summary.durationMinutes} min", Modifier.weight(1f))
-            MetricCard("Séries", summary.completedSetsCount.toString(), Modifier.weight(1f))
-        }
-        MetricCard(
-            label = "Volume Total",
-            value = "${formatNumber(summary.totalVolumeKg)} kg",
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun WatchMetrics(summary: WorkoutSummaryUi) {
-    val metrics = listOfNotNull(
-        summary.avgHeartRateBpm?.let { "BPM médio" to "$it" },
-        summary.maxHeartRateBpm?.let { "BPM máx." to "$it" },
-        summary.activeCaloriesKcal?.let { "Kcal ativas" to "$it" }
-    )
-
-    if (metrics.isEmpty()) {
-        Text(
-            text = if (summary.healthConnectConnected) {
-                "Batimentos e calorias do Watch 4 aparecerão no Histórico quando o Samsung Health sincronizar."
-            } else {
-                "Conecte o Health Connect na aba Saúde para importar BPM e calorias do Galaxy Watch 4."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        return
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = "Galaxy Watch 4",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            metrics.forEach { (label, value) ->
-                MetricCard(label, value, Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun MetricCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        modifier = modifier
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false,
+            decorFitsSystemWindows = false)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+        Column(
+            Modifier.fillMaxSize().background(GraphiteBg)
+                .background(Brush.verticalGradient(0f to SportCoral.copy(alpha = .16f), .42f to GraphiteBg))
+                .safeDrawingPadding().padding(20.dp)
+        ) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("TREINO CONCLUÍDO", color = SportCoral, style = MaterialTheme.typography.titleMedium)
+                Text(summary.planName, style = MaterialTheme.typography.headlineSmall)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    FittedValue("${formatNumber(summary.totalVolumeKg)} kg", minimum = 24,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 48.sp, lineHeight = 56.sp))
+                    Text("Volume total", style = MaterialTheme.typography.labelMedium, color = MutedSlate)
+                }
+                MetricStrip(
+                    TrainingMetric("${summary.durationMinutes} min", "Duração"),
+                    TrainingMetric(summary.completedSetsCount.toString(), "Séries"),
+                    TrainingMetric(summary.avgHeartRateBpm?.toString() ?: "—", "BPM Watch 4", SecondarySteel)
+                )
+                val telemetry = listOfNotNull(
+                    summary.maxHeartRateBpm?.let { "$it BPM máx." },
+                    summary.activeCaloriesKcal?.let { "$it kcal ativas" }
+                )
+                if (telemetry.isNotEmpty()) {
+                    Text(telemetry.joinToString(" · "), color = SecondarySteel)
+                } else if (summary.avgHeartRateBpm == null) {
+                    Text(if (summary.healthConnectConnected)
+                        "Os dados do Watch 4 aparecerão no Histórico após a sincronização do Samsung Health."
+                    else "Conecte o Health Connect pelo botão Watch 4 para importar batimentos e calorias.",
+                        style = MaterialTheme.typography.bodySmall, color = MutedSlate)
+                }
+                if (summary.newPrs.isNotEmpty()) PersonalRecordsSection(summary.newPrs)
+                if (canUpdatePlan) UpdatePlanCheckbox(updatePlanChecked) { updatePlanChecked = it }
+                Spacer(Modifier.height(8.dp))
+            }
+            Button(
+                onClick = { onDismiss(canUpdatePlan && updatePlanChecked) },
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(52.dp)
+            ) { Text("SALVAR E FECHAR", fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -181,17 +129,17 @@ private fun MetricCard(label: String, value: String, modifier: Modifier = Modifi
 private fun PersonalRecordsSection(records: List<PersonalRecordBadge>) {
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            containerColor = SportCoral.copy(alpha = .12f),
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.EmojiEvents, contentDescription = null)
+                Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = SportCoral)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "PRs batidos neste treino",
@@ -204,7 +152,7 @@ private fun PersonalRecordsSection(records: List<PersonalRecordBadge>) {
                     Text(
                         text = record.exerciseName,
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(text = record.describe(), style = MaterialTheme.typography.bodySmall)
                 }

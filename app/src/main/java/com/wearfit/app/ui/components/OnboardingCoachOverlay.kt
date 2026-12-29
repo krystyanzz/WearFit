@@ -1,12 +1,12 @@
 ﻿package com.wearfit.app.ui.components
 
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,21 +60,20 @@ fun OnboardingCoachOverlay(
             color = GraphiteSurface,
             contentColor = IvoryPrimary,
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, GraphiteOutline)
         ) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.fillMaxWidth().height(3.dp),
                     color = SportCoral,
-                    trackColor = GraphiteOutline
+                    trackColor = GraphiteHairline
                 )
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("COACH   ·   ${step + 1} / 3", color = SecondarySteel, style = MaterialTheme.typography.labelMedium)
-                    TextButton(onClick = onDismiss) { Text("Pular", color = SecondarySteel) }
+                    Text("COACH   ·   ${step + 1} / 3", color = MutedSlate, style = MaterialTheme.typography.labelMedium)
+                    TextButton(onClick = onDismiss) { Text("Pular", color = MutedSlate) }
                 }
                 AnimatedContent(targetState = step, label = "Etapa") { page ->
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             when (page) {
                                 0 -> "Monte sua carteira aqui"
@@ -102,6 +101,7 @@ fun OnboardingCoachOverlay(
                     if (step > 0) TextButton(onClick = { step-- }) { Text("Voltar", color = IvoryPrimary) }
                     Spacer(Modifier.weight(1f))
                     Button(
+                        shape = RoundedCornerShape(12.dp),
                         onClick = { if (step == 2) onOpenCoach() else step++ },
                         colors = ButtonDefaults.buttonColors(containerColor = SportCoral, contentColor = GraphiteBg),
                         modifier = Modifier.heightIn(min = 48.dp)
@@ -114,7 +114,7 @@ fun OnboardingCoachOverlay(
 
 @Composable
 private fun Spotlight(target: Rect?) {
-    val pulse = if (target != null) {
+    val pulse = if (target != null && !rememberReducedMotionEnabled()) {
         rememberInfiniteTransition(label = "Destaque").animateFloat(
             initialValue = 0.55f, targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
@@ -148,44 +148,23 @@ private val examples = listOf("Cristiano Ronaldo", "Gracyanne", "Ramon Dino")
 
 @Composable
 private fun PromptPreview() {
-    var typed by remember { mutableStateOf("") }
-    var visibleChips by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        repeat(examples.size) {
-            delay(180)
-            visibleChips++
-        }
-    }
-    LaunchedEffect(Unit) {
+    val reduced = rememberReducedMotionEnabled()
+    var index by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reduced) {
+        if (reduced) return@LaunchedEffect
         while (true) {
-            for (name in examples) {
-                val prompt = "Quero treinar como $name"
-                for (length in 1..prompt.length) {
-                    typed = prompt.take(length)
-                    delay(48)
-                }
-                delay(1900)
-            }
+            delay(3200)
+            index = (index + 1) % examples.size
         }
     }
-    Column(Modifier.clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            "$typed│",
-            modifier = Modifier.fillMaxWidth().background(GraphiteBg, RoundedCornerShape(14.dp)).padding(14.dp),
-            minLines = 2,
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            examples.forEachIndexed { index, name ->
-                AnimatedVisibility(visibleChips > index, enter = fadeIn() + slideInVertically { it / 3 }) {
-                    Text(
-                        name.substringBefore(' '),
-                        Modifier.background(GraphiteElevated, RoundedCornerShape(50)).padding(8.dp),
-                        color = SecondarySteel, style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
-        }
+    AnimatedContent(
+        targetState = index,
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        label = "Exemplo"
+    ) {
+        Text("Quero treinar como ${examples[it]}",
+            Modifier.fillMaxWidth().background(GraphiteElevated, RoundedCornerShape(12.dp)).padding(16.dp),
+            minLines = 2, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -197,7 +176,9 @@ private val exercises = listOf(
 @Composable
 private fun WeekPreview() {
     var day by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
+    val reduced = rememberReducedMotionEnabled()
+    LaunchedEffect(reduced) {
+        if (reduced) return@LaunchedEffect
         while (true) {
             delay(1600)
             day = (day + 1) % exercises.size
@@ -205,12 +186,12 @@ private fun WeekPreview() {
     }
     Column(
         Modifier.fillMaxWidth().clearAndSetSemantics { }
-            .background(GraphiteBg, RoundedCornerShape(14.dp)).padding(12.dp),
+            .background(GraphiteBg, RoundedCornerShape(12.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             exercises.indices.forEach { index ->
-                val color by animateColorAsState(if (index == day) SportCoral else SecondarySteel, label = "Dia")
+                val color by animateColorAsState(if (index == day) SportCoral else MutedSlate, label = "Dia")
                 Text("Dia ${index + 1}", color = color, style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -219,7 +200,7 @@ private fun WeekPreview() {
         }
         Surface(shape = RoundedCornerShape(10.dp), color = SportCoralContainer) {
             Text(
-                "Aplicar carteira", Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                "Aplicar carteira", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 color = SportCoral, style = MaterialTheme.typography.labelLarge
             )
         }
