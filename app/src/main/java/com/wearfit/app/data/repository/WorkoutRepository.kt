@@ -1,6 +1,8 @@
 package com.wearfit.app.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
+import com.wearfit.app.data.local.WearFitDatabase
 import com.wearfit.app.data.ai.CoachPersona
 import com.wearfit.app.data.ai.CoachPersonaCatalog
 import com.wearfit.app.data.catalog.ExerciseCatalogFormatter
@@ -59,14 +61,14 @@ class WorkoutRepository(
     suspend fun getCatalogExerciseById(id: String): ExerciseCatalogEntity? =
         dao.getCatalogExerciseById(id)
 
-    suspend fun seedInitialPlansOnce() {
-        val alreadySeeded = prefs.getBoolean(KEY_SEEDED_PLANS, false)
-        if (alreadySeeded || dao.countPlans() > 0) {
-            if (!alreadySeeded) {
-                prefs.edit().putBoolean(KEY_SEEDED_PLANS, true).apply()
-            }
-            return
-        }
+    fun hasSeenOnboardingTutorial(): Boolean = prefs.getBoolean(KEY_TUTORIAL_SEEN, false)
+
+    fun setOnboardingTutorialSeen(seen: Boolean) {
+        prefs.edit().putBoolean(KEY_TUTORIAL_SEEN, seen).apply()
+    }
+
+    suspend fun loadDefaultStarterPlans() = WearFitDatabase.getInstance(context).withTransaction {
+        if (dao.countPlans() > 0) return@withTransaction
 
         val planA = dao.insertPlan(
             WorkoutPlanEntity(
@@ -115,8 +117,6 @@ class WorkoutRepository(
                 ExerciseTemplateEntity(planId = planC, catalogExerciseId = "Dumbbell_Raise", name = "Elevação Lateral com Halteres", muscleGroup = "Ombros", targetSets = 4, targetReps = "12-15", restSeconds = 60, orderIndex = 4)
             )
         )
-
-        prefs.edit().putBoolean(KEY_SEEDED_PLANS, true).apply()
     }
 
     fun getPreferredWeightStepKg(): Double {
@@ -306,7 +306,7 @@ class WorkoutRepository(
     }
 
     companion object {
-        private const val KEY_SEEDED_PLANS = "seeded_initial_plans"
+        private const val KEY_TUTORIAL_SEEN = "onboarding_tutorial_seen"
         private const val KEY_WEIGHT_STEP = "preferred_weight_step_kg"
         private const val KEY_COACH_API_KEY = "coach_openrouter_api_key"
         private const val KEY_COACH_MODEL = "coach_openrouter_model"

@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -156,10 +157,30 @@ class WearFitViewModel(
     private var catalogSearchJob: Job? = null
     private var pendingPlanUpdateExercises: Pair<Long, List<ExerciseTemplateEntity>>? = null
 
+    private val _showOnboardingTutorial = MutableStateFlow(false)
+    val showOnboardingTutorial = _showOnboardingTutorial.asStateFlow()
+
+    fun dismissOnboardingTutorial() {
+        repository.setOnboardingTutorialSeen(true)
+        _showOnboardingTutorial.update { false }
+    }
+
+    fun replayOnboardingTutorial() {
+        _showOnboardingTutorial.update { true }
+    }
+
+    fun loadStarterPlans() {
+        viewModelScope.launch { repository.loadDefaultStarterPlans() }
+    }
+
     init {
         viewModelScope.launch {
+            if (repository.plans.first().isEmpty() && !repository.hasSeenOnboardingTutorial()) {
+                replayOnboardingTutorial()
+            }
+        }
+        viewModelScope.launch {
             repository.ensureCatalogLoaded()
-            repository.seedInitialPlansOnce()
             loadCoachPersonasAndSuggestions()
             loadCatalogFilters()
             refreshCatalogResults()

@@ -133,7 +133,7 @@ fun CoachScreen(
         onSendPrompt(text)
     }
 
-    val placeholderHint = state.rotatingHints.getOrElse(hintIndex) { "Converse com seu Coach..." }
+    val placeholderHint = state.rotatingHints.getOrElse(hintIndex) { "Como você quer treinar durante a semana?" }
 
     Column(
         modifier = modifier
@@ -183,14 +183,19 @@ fun CoachScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Text(
-                            text = "Com quem você quer treinar hoje?",
+                            text = "Vamos montar sua carteira semanal",
                             style = MaterialTheme.typography.headlineSmall
+                        )
+                        Text(
+                            text = "Escolha uma inspiração ou conte seu objetivo para treinar de 3 a 6 dias por semana.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(state.quickSuggestions, key = { it }) { name ->
                                 FilterChip(
                                     selected = false,
-                                    onClick = { onSendPrompt("Quero treinar igual $name") },
+                                    onClick = { onSendPrompt("Quero uma carteira semanal no estilo de $name") },
                                     label = { Text(name, maxLines = 1) }
                                 )
                             }
@@ -250,7 +255,7 @@ fun CoachScreen(
                 items(state.quickSuggestions.take(6), key = { "bar_$it" }) { name ->
                     FilterChip(
                         selected = false,
-                        onClick = { onSendPrompt("Quero treinar igual $name") },
+                        onClick = { onSendPrompt("Quero uma carteira semanal no estilo de $name") },
                         label = { Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                     )
                 }
@@ -495,8 +500,7 @@ private fun MultiDaySplitCard(
                     modifier = Modifier.weight(1.25f)
                 ) {
                     Text(
-                        text = if (split.days.size > 1) "Aplicar (${split.days.size} dias)" else "Salvar",
-                        maxLines = 1
+                        text = if (split.days.size > 1) "Aplicar carteira" else "Salvar"
                     )
                 }
                 Button(

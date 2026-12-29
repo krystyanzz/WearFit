@@ -31,6 +31,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.wearfit.app.ui.components.OnboardingCoachOverlay
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -149,7 +154,11 @@ fun WearFitApp(viewModel: WearFitViewModel) {
         return
     }
 
+    val showTutorial by viewModel.showOnboardingTutorial.collectAsStateWithLifecycle()
+    var coachTabBounds by remember { mutableStateOf<Rect?>(null) }
+
     Scaffold(
+        modifier = if (showTutorial) Modifier.clearAndSetSemantics { } else Modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             NavigationBar(
@@ -158,6 +167,9 @@ fun WearFitApp(viewModel: WearFitViewModel) {
             ) {
                 WearFitTab.entries.forEach { tab ->
                     NavigationBarItem(
+                        modifier = if (tab == WearFitTab.COACH) {
+                            Modifier.onGloballyPositioned { coachTabBounds = it.boundsInRoot() }
+                        } else Modifier,
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },
                         icon = { Icon(tab.icon, contentDescription = tab.label) },
@@ -187,6 +199,8 @@ fun WearFitApp(viewModel: WearFitViewModel) {
                     rotatingCoachHints = coachState.rotatingHints,
                     catalogState = catalogState,
                     onOpenHealthSheet = { showHealthSheet = true },
+                    onReplayTutorial = viewModel::replayOnboardingTutorial,
+                    onLoadStarterPlans = viewModel::loadStarterPlans,
                     onOpenCoach = { selectedTab = WearFitTab.COACH },
                     onCatalogQueryChange = viewModel::updateCatalogQuery,
                     onCatalogMuscleSelect = viewModel::updateCatalogMuscle,
@@ -223,6 +237,17 @@ fun WearFitApp(viewModel: WearFitViewModel) {
                 )
             }
         }
+    }
+
+    if (showTutorial) {
+        OnboardingCoachOverlay(
+            coachTabBounds = coachTabBounds,
+            onDismiss = viewModel::dismissOnboardingTutorial,
+            onOpenCoach = {
+                viewModel.dismissOnboardingTutorial()
+                selectedTab = WearFitTab.COACH
+            }
+        )
     }
 }
 

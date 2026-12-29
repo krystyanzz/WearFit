@@ -81,6 +81,8 @@ fun PlansScreen(
     catalogState: CatalogPickerState,
     onOpenHealthSheet: () -> Unit,
     onOpenCoach: () -> Unit,
+    onReplayTutorial: () -> Unit,
+    onLoadStarterPlans: () -> Unit,
     onCatalogQueryChange: (String) -> Unit,
     onCatalogMuscleSelect: (String) -> Unit,
     onCatalogEquipmentSelect: (String) -> Unit,
@@ -116,7 +118,6 @@ fun PlansScreen(
 
     val currentCoachHint = rotatingCoachHints.getOrElse(hintIndex) { "Peça um treino pronto..." }
     val featuredPlan = plans.firstOrNull()
-    val otherPlans = if (plans.size > 1) plans.drop(1) else emptyList()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -221,40 +222,64 @@ fun PlansScreen(
                     }
                 }
             }
-        }
 
-        // Dynamic Coach bar (no AI jargon, rotates through 100 influencers)
-        item(key = "coach_entry", contentType = "coach_entry") {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onOpenCoach)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+            // Dynamic Coach bar (no AI jargon, rotates through 100 influencers)
+            item(key = "coach_entry", contentType = "coach_entry") {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onOpenCoach)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Coach", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "\"$currentCoachHint\"",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Coach", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "\"$currentCoachHint\"",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
+                }
+            }
+        } else {
+            item(key = "empty", contentType = "empty") {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Sua primeira semana", style = MaterialTheme.typography.titleLarge)
+                        Button(onClick = onOpenCoach, modifier = Modifier.fillMaxWidth()) {
+                            Text("Montar carteira no Coach")
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = onReplayTutorial) { Text("Ver tutorial") }
+                            TextButton(onClick = onLoadStarterPlans) { Text("Usar fichas padrão") }
+                        }
+                    }
                 }
             }
         }
@@ -328,28 +353,8 @@ fun PlansScreen(
             }
         }
 
-        // Other plans + Featured expandable edit access
-        val listPlans = if (featuredPlan != null) plans else emptyList()
-        if (listPlans.isEmpty()) {
-            item(key = "empty", contentType = "empty") {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("Nenhuma ficha", style = MaterialTheme.typography.titleMedium)
-                        Button(onClick = onOpenCoach) { Text("Montar com Coach") }
-                    }
-                }
-            }
-        } else {
-            items(listPlans, key = { it.plan.id }, contentType = { "plan_row" }) { planWithExercises ->
+        if (plans.isNotEmpty()) {
+            items(plans, key = { it.plan.id }, contentType = { "plan_row" }) { planWithExercises ->
                 val isExpanded = expandedPlanId == planWithExercises.plan.id
                 CleanPlanCard(
                     planWithExercises = planWithExercises,
