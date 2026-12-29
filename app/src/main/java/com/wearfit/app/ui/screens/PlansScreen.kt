@@ -2,6 +2,7 @@ package com.wearfit.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,8 +25,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Watch
@@ -44,7 +43,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,14 +63,21 @@ import com.wearfit.app.data.health.HealthOverview
 import com.wearfit.app.data.local.ExerciseTemplateEntity
 import com.wearfit.app.data.local.WorkoutPlanEntity
 import com.wearfit.app.data.local.WorkoutPlanWithExercises
+import com.wearfit.app.domain.OverallProgressSummary
 import com.wearfit.app.ui.CatalogPickerState
+import com.wearfit.app.ui.components.BodyMuscleMap
 import com.wearfit.app.ui.components.ExercisePickerSheet
 import com.wearfit.app.ui.components.PickedExerciseConfig
+import com.wearfit.app.ui.theme.GraphiteOutline
+import com.wearfit.app.ui.theme.SportCoral
+import kotlinx.coroutines.delay
 
 @Composable
 fun PlansScreen(
     plans: List<WorkoutPlanWithExercises>,
     healthOverview: HealthOverview,
+    progressSummary: OverallProgressSummary,
+    rotatingCoachHints: List<String>,
     catalogState: CatalogPickerState,
     onOpenHealthSheet: () -> Unit,
     onOpenCoach: () -> Unit,
@@ -93,12 +103,25 @@ fun PlansScreen(
     var expandedPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
     var exerciseToEdit by remember { mutableStateOf<ExerciseTemplateEntity?>(null) }
     var exerciseToDelete by remember { mutableStateOf<ExerciseTemplateEntity?>(null) }
+    var hintIndex by rememberSaveable { mutableIntStateOf(0) }
     val planForNewExercise = plans.firstOrNull { it.plan.id == planForNewExerciseId }
+
+    LaunchedEffect(rotatingCoachHints) {
+        if (rotatingCoachHints.size <= 1) return@LaunchedEffect
+        while (true) {
+            delay(4_500L)
+            hintIndex = (hintIndex + 1) % rotatingCoachHints.size
+        }
+    }
+
+    val currentCoachHint = rotatingCoachHints.getOrElse(hintIndex) { "Peça um treino pronto..." }
+    val featuredPlan = plans.firstOrNull()
+    val otherPlans = if (plans.size > 1) plans.drop(1) else emptyList()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Editorial top header
         item(key = "header", contentType = "header") {
@@ -107,10 +130,7 @@ fun PlansScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "WearFit",
-                    style = MaterialTheme.typography.headlineMedium
-                )
+                Text("WearFit", style = MaterialTheme.typography.headlineMedium)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -126,116 +146,210 @@ fun PlansScreen(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(36.dp)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Nova ficha", modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.Add, contentDescription = "Nova ficha", modifier = Modifier.size(19.dp))
                     }
                 }
             }
         }
 
-        // Quick action hero row: AI Coach + Free Workout
-        item(key = "quick_actions", contentType = "quick_actions") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .weight(1.45f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable(onClick = onOpenCoach)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Coach IA",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+        // Hero Card: Next Workout + Anatomical Body Map
+        if (featuredPlan != null) {
+            item(key = "hero_plan", contentType = "hero") {
+                val muscles = remember(featuredPlan) {
+                    featuredPlan.sortedExercises.map { it.muscleGroup }.filter { it.isNotBlank() }.toSet()
                 }
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable(onClick = onStartFreeWorkout)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Bolt,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Livre",
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-
-        if (plans.isEmpty()) {
-            item(key = "empty", contentType = "empty") {
+                val estMinutes = (featuredPlan.exercises.size * 8).coerceAtLeast(15)
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(20.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("Nenhuma ficha", style = MaterialTheme.typography.titleMedium)
-                        Button(onClick = onOpenCoach) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null)
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "HOJE • PRÓXIMO",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = featuredPlan.plan.name,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "${featuredPlan.exercises.size} exerc. • ~$estMinutes min",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (muscles.isNotEmpty()) {
+                                BodyMuscleMap(
+                                    primaryMuscles = muscles,
+                                    showBothViews = true,
+                                    modifier = Modifier
+                                        .width(86.dp)
+                                        .height(78.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Button(
+                            onClick = { onStartWorkout(featuredPlan) },
+                            enabled = featuredPlan.exercises.isNotEmpty(),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Criar com Coach IA")
+                            Text("Começar agora", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
+        }
+
+        // Dynamic Coach bar (no AI jargon, rotates through 100 influencers)
+        item(key = "coach_entry", contentType = "coach_entry") {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClick = onOpenCoach)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Coach", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "\"$currentCoachHint\"",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // Weekly Ring + Watch BPM Summary
+        item(key = "weekly_summary", contentType = "weekly_summary") {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        val goal = 4
+                        val done = progressSummary.workoutsLast7Days
+                        val ratio = (done.toFloat() / goal.toFloat()).coerceIn(0f, 1f)
+                        Canvas(modifier = Modifier.size(38.dp)) {
+                            val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                            drawArc(
+                                color = GraphiteOutline,
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = stroke
+                            )
+                            drawArc(
+                                color = SportCoral,
+                                startAngle = -90f,
+                                sweepAngle = 360f * ratio,
+                                useCenter = false,
+                                style = stroke
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "$done / $goal",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "SEMANA",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = healthOverview.last7DaysAvgHeartRateBpm?.toString() ?: "--",
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "BPM MÉDIO",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // Other plans + Featured expandable edit access
+        val listPlans = if (featuredPlan != null) plans else emptyList()
+        if (listPlans.isEmpty()) {
+            item(key = "empty", contentType = "empty") {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Nenhuma ficha", style = MaterialTheme.typography.titleMedium)
+                        Button(onClick = onOpenCoach) { Text("Montar com Coach") }
+                    }
+                }
+            }
         } else {
-            items(plans, key = { it.plan.id }, contentType = { "plan_card" }) { planWithExercises ->
+            items(listPlans, key = { it.plan.id }, contentType = { "plan_row" }) { planWithExercises ->
                 val isExpanded = expandedPlanId == planWithExercises.plan.id
                 CleanPlanCard(
                     planWithExercises = planWithExercises,
@@ -259,7 +373,16 @@ fun PlansScreen(
             }
         }
 
-        item(key = "bottom_space") { Spacer(modifier = Modifier.height(16.dp)) }
+        item(key = "free_workout_btn", contentType = "free_workout") {
+            TextButton(
+                onClick = onStartFreeWorkout,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Iniciar treino livre")
+            }
+        }
+
+        item(key = "bottom_space") { Spacer(modifier = Modifier.height(10.dp)) }
     }
 
     if (showCreatePlanDialog) {
@@ -300,9 +423,7 @@ fun PlansScreen(
                         onDeletePlan(target)
                         planToDelete = null
                     }
-                ) {
-                    Text("Excluir", color = MaterialTheme.colorScheme.error)
-                }
+                ) { Text("Excluir", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { planToDelete = null }) { Text("Cancelar") }
@@ -331,9 +452,7 @@ fun PlansScreen(
                         onDeleteExercise(target)
                         exerciseToDelete = null
                     }
-                ) {
-                    Text("Remover", color = MaterialTheme.colorScheme.error)
-                }
+                ) { Text("Remover", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { exerciseToDelete = null }) { Text("Cancelar") }
@@ -378,7 +497,7 @@ private fun WatchStatusPill(
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -386,21 +505,14 @@ private fun WatchStatusPill(
                 modifier = Modifier
                     .size(7.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (connected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    .background(if (connected) SportCoral else MaterialTheme.colorScheme.onSurfaceVariant)
             )
             Icon(
                 imageVector = Icons.Default.Watch,
                 contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = MaterialTheme.colorScheme.onSurface
+                modifier = Modifier.size(14.dp)
             )
-            Text(
-                text = "Watch",
-                style = MaterialTheme.typography.labelMedium
-            )
+            Text("Watch 4", style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -425,11 +537,11 @@ private fun CleanPlanCard(
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -439,35 +551,38 @@ private fun CleanPlanCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = planWithExercises.plan.name,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${exercises.size} exercícios • $totalSets séries",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                Button(
+                FilledIconButton(
                     onClick = onStart,
                     enabled = exercises.isNotEmpty(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = CircleShape,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier.size(34.dp)
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Treinar")
+                    Icon(Icons.Default.PlayArrow, contentDescription = "Iniciar", modifier = Modifier.size(18.dp))
                 }
 
                 Box {
-                    IconButton(onClick = { menuOpen = true }) {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = "Opções",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -488,9 +603,9 @@ private fun CleanPlanCard(
             }
 
             AnimatedVisibility(visible = expanded) {
-                Column(modifier = Modifier.padding(top = 12.dp)) {
+                Column(modifier = Modifier.padding(top = 10.dp)) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     exercises.forEachIndexed { index, exercise ->
                         ExerciseTemplateRow(
                             exercise = exercise,
@@ -557,21 +672,12 @@ private fun ExerciseTemplateRow(
                 )
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text("Editar") },
-                    onClick = { menuOpen = false; onEdit() }
-                )
+                DropdownMenuItem(text = { Text("Editar") }, onClick = { menuOpen = false; onEdit() })
                 if (canMoveUp) {
-                    DropdownMenuItem(
-                        text = { Text("Mover para cima") },
-                        onClick = { menuOpen = false; onMoveUp() }
-                    )
+                    DropdownMenuItem(text = { Text("Mover para cima") }, onClick = { menuOpen = false; onMoveUp() })
                 }
                 if (canMoveDown) {
-                    DropdownMenuItem(
-                        text = { Text("Mover para baixo") },
-                        onClick = { menuOpen = false; onMoveDown() }
-                    )
+                    DropdownMenuItem(text = { Text("Mover para baixo") }, onClick = { menuOpen = false; onMoveDown() })
                 }
                 DropdownMenuItem(
                     text = { Text("Remover", color = MaterialTheme.colorScheme.error) },
@@ -616,10 +722,7 @@ private fun PlanEditorDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(name, description) },
-                enabled = name.isNotBlank()
-            ) {
+            Button(onClick = { onConfirm(name, description) }, enabled = name.isNotBlank()) {
                 Text(confirmLabel)
             }
         },
@@ -680,9 +783,7 @@ private fun EditExerciseDialog(
                         restText.toIntOrNull() ?: exercise.restSeconds
                     )
                 }
-            ) {
-                Text("Salvar")
-            }
+            ) { Text("Salvar") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancelar") }

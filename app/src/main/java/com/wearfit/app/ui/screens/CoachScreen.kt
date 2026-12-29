@@ -2,7 +2,6 @@ package com.wearfit.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,9 +23,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,8 +55,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wearfit.app.data.ai.CoachSuggestedPlan
+import com.wearfit.app.ui.theme.SportCoral
+import kotlinx.coroutines.delay
 
 @Immutable
 data class CoachChatMessage(
@@ -71,34 +74,44 @@ data class CoachUiState(
     val messages: List<CoachChatMessage> = emptyList(),
     val isLoading: Boolean = false,
     val apiKey: String = "",
-    val modelId: String = "qwen/qwen-2.5-72b-instruct:free"
-)
-
-private val quickPrompts = listOf(
-    "Treino da Virgínia",
-    "Treino do CBum",
-    "Glúteo & Posterior",
-    "Peito & Tríceps",
-    "Express 30 min",
-    "Treino da Gracyanne"
-)
-
-private val freeModelPresets = listOf(
-    "qwen/qwen-2.5-72b-instruct:free" to "Qwen 2.5 72B (Free)",
-    "openrouter/free" to "Auto Free (OpenRouter)"
+    val modelId: String = "qwen/qwen-2.5-72b-instruct:free",
+    val quickSuggestions: List<String> = listOf(
+        "Ramon Dino",
+        "Chris Bumstead",
+        "Vivi Winkler",
+        "Sam Sulek",
+        "Renato Cariani",
+        "LeanBeefPatty"
+    ),
+    val rotatingHints: List<String> = listOf(
+        "Quero treinar como Ramon Dino",
+        "Quero treinar como Chris Bumstead",
+        "Quero treinar como Vivi Winkler",
+        "Quero treinar como Sam Sulek"
+    )
 )
 
 @Composable
 fun CoachScreen(
     state: CoachUiState,
     onSendPrompt: (String) -> Unit,
+    onRotateSuggestions: () -> Unit,
     onSavePlan: (CoachSuggestedPlan, startImmediately: Boolean) -> Unit,
     onSaveSettings: (apiKey: String, modelId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var hintIndex by rememberSaveable { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
+
+    LaunchedEffect(state.rotatingHints) {
+        if (state.rotatingHints.size <= 1) return@LaunchedEffect
+        while (true) {
+            delay(4_500L)
+            hintIndex = (hintIndex + 1) % state.rotatingHints.size
+        }
+    }
 
     LaunchedEffect(state.messages.size, state.isLoading) {
         if (state.messages.isNotEmpty()) {
@@ -113,12 +126,14 @@ fun CoachScreen(
         onSendPrompt(text)
     }
 
+    val placeholderHint = state.rotatingHints.getOrElse(hintIndex) { "Peça qualquer treino..." }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .imePadding()
     ) {
-        // Minimal header
+        // Editorial header — zero AI jargon or model badges
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -126,43 +141,25 @@ fun CoachScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Text("Coach", style = MaterialTheme.typography.headlineMedium)
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(99.dp)
-                ) {
-                    Text(
-                        text = if (state.apiKey.isNotBlank()) "Qwen Free" else "Local",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (state.apiKey.isNotBlank()) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            Text("Coach", style = MaterialTheme.typography.headlineMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                IconButton(onClick = onRotateSuggestions) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Outras sugestões",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = { showSettings = true }) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = "Preferências",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            IconButton(onClick = { showSettings = true }) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = "Configurar IA",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
 
-        // Messages or quick-start chips
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -176,7 +173,7 @@ fun CoachScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 36.dp, bottom = 12.dp),
+                            .padding(top = 28.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Text(
@@ -184,11 +181,11 @@ fun CoachScreen(
                             style = MaterialTheme.typography.headlineSmall
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(quickPrompts, key = { it }) { chip ->
+                            items(state.quickSuggestions, key = { it }) { name ->
                                 FilterChip(
                                     selected = false,
-                                    onClick = { onSendPrompt(chip) },
-                                    label = { Text(chip) }
+                                    onClick = { onSendPrompt("Quero treinar como $name") },
+                                    label = { Text(name, maxLines = 1) }
                                 )
                             }
                         }
@@ -216,7 +213,8 @@ fun CoachScreen(
                     ) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
+                            strokeWidth = 2.dp,
+                            color = SportCoral
                         )
                         Text(
                             text = "Montando ficha...",
@@ -228,24 +226,22 @@ fun CoachScreen(
             }
         }
 
-        // Quick chips strip when chat already has messages
         if (state.messages.isNotEmpty()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.padding(bottom = 6.dp)
             ) {
-                items(quickPrompts.take(4), key = { "bar_$it" }) { chip ->
+                items(state.quickSuggestions.take(6), key = { "bar_$it" }) { name ->
                     FilterChip(
                         selected = false,
-                        onClick = { onSendPrompt(chip) },
-                        label = { Text(chip, style = MaterialTheme.typography.labelSmall) }
+                        onClick = { onSendPrompt("Quero treinar como $name") },
+                        label = { Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                     )
                 }
             }
         }
 
-        // Clean pill input bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -256,7 +252,13 @@ fun CoachScreen(
             OutlinedTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
-                placeholder = { Text("Ex.: treino da Virgínia") },
+                placeholder = {
+                    Text(
+                        text = placeholderHint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(28.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -278,7 +280,7 @@ fun CoachScreen(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                modifier = Modifier.size(50.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Enviar")
             }
@@ -358,13 +360,11 @@ private fun GeneratedPlanCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            if (plan.description.isNotBlank()) {
-                Text(
-                    text = "${plan.exercises.size} exercícios • ${plan.description}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = "${plan.exercises.size} exercícios • ~${plan.exercises.size * 8} min",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -383,13 +383,15 @@ private fun GeneratedPlanCard(
                     Text(
                         text = ex.name,
                         style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "${ex.sets}×${ex.reps}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                        color = SportCoral
                     )
                 }
             }
@@ -402,17 +404,19 @@ private fun GeneratedPlanCard(
             ) {
                 OutlinedButton(
                     onClick = onSave,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Salvar")
                 }
                 Button(
                     onClick = onStart,
-                    modifier = Modifier.weight(1.3f)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1.4f)
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Treinar agora")
+                    Text("Treinar")
                 }
             }
         }
@@ -431,44 +435,33 @@ private fun CoachSettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("IA Gratuita (OpenRouter)") },
+        title = { Text("Preferências do Coach") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Chave gratuita em openrouter.ai/keys",
+                    text = "Opcional: conecte uma chave gratuita do OpenRouter para pedidos livres além dos 100 atletas já incluídos.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
-                    label = { Text("API Key (opcional)") },
+                    label = { Text("Chave API (opcional)") },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    freeModelPresets.forEach { (id, label) ->
-                        FilterChip(
-                            selected = modelId == id,
-                            onClick = { modelId = id },
-                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
-                }
                 OutlinedTextField(
                     value = modelId,
                     onValueChange = { modelId = it },
-                    label = { Text("Modelo") },
+                    label = { Text("Provedor / endpoint") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(apiKey, modelId) }) {
-                Text("Salvar")
-            }
+            Button(onClick = { onSave(apiKey, modelId) }) { Text("Salvar") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancelar") }

@@ -1,6 +1,8 @@
 package com.wearfit.app.data.repository
 
 import android.content.Context
+import com.wearfit.app.data.ai.CoachPersona
+import com.wearfit.app.data.ai.CoachPersonaCatalog
 import com.wearfit.app.data.catalog.ExerciseCatalogFormatter
 import com.wearfit.app.data.catalog.ExerciseCatalogImporter
 import com.wearfit.app.data.local.ExerciseCatalogEntity
@@ -23,10 +25,15 @@ class WorkoutRepository(
     private val prefs by lazy {
         context.getSharedPreferences("wearfit_prefs", Context.MODE_PRIVATE)
     }
+    private val coachPersonaCatalog by lazy { CoachPersonaCatalog(context) }
 
     val plans: Flow<List<WorkoutPlanWithExercises>> = dao.observePlansWithExercises()
     val sessions: Flow<List<WorkoutSessionWithSets>> = dao.observeCompletedSessionsWithSets()
     val allCompletedSets: Flow<List<LoggedSetWithSessionTime>> = dao.observeAllCompletedSetsWithSessionTime()
+
+    suspend fun loadCoachPersonas(): List<CoachPersona> = withContext(Dispatchers.IO) {
+        runCatching { coachPersonaCatalog.loadAll() }.getOrDefault(emptyList())
+    }
 
     suspend fun ensureCatalogLoaded() = withContext(Dispatchers.IO) {
         if (dao.countCatalogExercises() > 0) return@withContext

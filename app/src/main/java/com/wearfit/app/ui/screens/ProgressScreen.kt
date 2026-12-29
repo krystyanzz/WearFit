@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import com.wearfit.app.domain.ExerciseProgressSummary
 import com.wearfit.app.domain.ExerciseSessionPoint
 import com.wearfit.app.domain.OverallProgressSummary
+import com.wearfit.app.ui.components.WeeklyMuscleHeatmap
+import com.wearfit.app.ui.theme.SportCoral
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -112,6 +114,34 @@ fun ProgressScreen(
 
         item(key = "overview", contentType = "overview") {
             OverviewCards(summary, Modifier.padding(horizontal = 16.dp))
+        }
+
+        if (summary.weeklyMuscleIntensity.isNotEmpty()) {
+            item(key = "muscle_heatmap", contentType = "heatmap") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Mapa muscular (7 dias)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        WeeklyMuscleHeatmap(
+                            muscleIntensities = summary.weeklyMuscleIntensity,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(150.dp)
+                        )
+                    }
+                }
+            }
         }
 
         item(key = "exercises", contentType = "exercises") {

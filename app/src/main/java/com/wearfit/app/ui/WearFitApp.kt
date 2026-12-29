@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ShowChart
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Icon
@@ -43,10 +43,11 @@ import com.wearfit.app.ui.screens.CoachScreen
 import com.wearfit.app.ui.screens.HistoryScreen
 import com.wearfit.app.ui.screens.PlansScreen
 import com.wearfit.app.ui.screens.ProgressScreen
+import com.wearfit.app.ui.theme.SportCoral
 
 private enum class WearFitTab(val label: String, val icon: ImageVector) {
-    PLANS("Treinos", Icons.Default.FitnessCenter),
-    COACH("Coach", Icons.Default.AutoAwesome),
+    PLANS("Hoje", Icons.Default.FitnessCenter),
+    COACH("Coach", Icons.AutoMirrored.Filled.Chat),
     PROGRESS("Evolução", Icons.AutoMirrored.Filled.ShowChart),
     HISTORY("Histórico", Icons.Default.History)
 }
@@ -164,7 +165,7 @@ fun WearFitApp(viewModel: WearFitViewModel) {
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary,
                             selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            indicatorColor = SportCoral.copy(alpha = 0.16f),
                             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -182,6 +183,8 @@ fun WearFitApp(viewModel: WearFitViewModel) {
                 WearFitTab.PLANS -> PlansScreen(
                     plans = plans,
                     healthOverview = healthOverview,
+                    progressSummary = overallProgress,
+                    rotatingCoachHints = coachState.rotatingHints,
                     catalogState = catalogState,
                     onOpenHealthSheet = { showHealthSheet = true },
                     onOpenCoach = { selectedTab = WearFitTab.COACH },
@@ -203,6 +206,7 @@ fun WearFitApp(viewModel: WearFitViewModel) {
                 WearFitTab.COACH -> CoachScreen(
                     state = coachState,
                     onSendPrompt = viewModel::sendCoachPrompt,
+                    onRotateSuggestions = viewModel::rotateCoachSuggestions,
                     onSavePlan = viewModel::applyCoachPlan,
                     onSaveSettings = viewModel::updateCoachSettings
                 )

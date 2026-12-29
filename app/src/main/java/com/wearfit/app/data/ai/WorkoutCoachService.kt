@@ -224,7 +224,8 @@ class WorkoutCoachService {
     suspend fun requestWorkout(
         prompt: String,
         apiKey: String,
-        modelId: String = DEFAULT_FREE_MODEL
+        modelId: String = DEFAULT_FREE_MODEL,
+        personas: List<CoachPersona> = emptyList()
     ): CoachResponse = withContext(Dispatchers.IO) {
         val trimmedKey = apiKey.trim()
         if (trimmedKey.isNotEmpty()) {
@@ -235,10 +236,23 @@ class WorkoutCoachService {
             }
         }
 
-        // Instant curated presets when offline or without API key
+        // Instant lookup across the 100 BR + International athlete/influencer library
+        CoachPersonaCatalog.findMatchingPersona(prompt, personas)?.let { persona ->
+            return@withContext CoachResponse(
+                reply = persona.reply,
+                plan = CoachSuggestedPlan(
+                    planName = persona.planName,
+                    description = persona.tagline,
+                    exercises = persona.exercises
+                ),
+                usedRemoteAi = false
+            )
+        }
+
+        // Curated general splits fallback
         WorkoutCoachParser.matchCuratedPreset(prompt)
             ?: CoachResponse(
-                reply = "Sem chave gratuita do OpenRouter (Qwen). Configure em ⚙ ou escolha um músculo/preset.",
+                reply = "Me diga um nome (ex.: Ramon Dino, CBum, Vivi Winkler) ou um grupo muscular.",
                 plan = null,
                 usedRemoteAi = false
             )

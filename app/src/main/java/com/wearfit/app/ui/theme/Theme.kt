@@ -9,57 +9,62 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val VoltLime = Color(0xFFC8FF00)
-val ObsidianBg = Color(0xFF080A0D)
-val ObsidianSurface = Color(0xFF11151C)
-val ObsidianElevated = Color(0xFF1A202B)
-val ObsidianOutline = Color(0xFF262F3F)
-val PrGold = Color(0xFFFACC15)
+val GraphiteBg = Color(0xFF0B0D10)
+val GraphiteSurface = Color(0xFF13161C)
+val GraphiteElevated = Color(0xFF1B2029)
+val GraphiteOutline = Color(0xFF252B36)
+val IvoryPrimary = Color(0xFFF4F6F8)
+val SportCoral = Color(0xFFE86A33)
+val SportCoralContainer = Color(0xFF331B11)
+val MutedSlate = Color(0xFF8B95A5)
+val SecondarySteel = Color(0xFF7EA8BE)
 
 private val WearFitColorScheme = darkColorScheme(
-    primary = VoltLime,
-    onPrimary = Color(0xFF080A0D),
-    primaryContainer = Color(0xFF263300),
-    onPrimaryContainer = Color(0xFFE6FF8A),
-    secondary = Color(0xFF38BDF8),
-    onSecondary = Color(0xFF042030),
-    secondaryContainer = Color(0xFF0E344B),
-    onSecondaryContainer = Color(0xFFD6F1FF),
-    background = ObsidianBg,
-    onBackground = Color(0xFFF5F7FA),
-    surface = ObsidianSurface,
-    onSurface = Color(0xFFF5F7FA),
-    surfaceVariant = ObsidianElevated,
-    onSurfaceVariant = Color(0xFF8C97A8),
-    outline = ObsidianOutline,
-    outlineVariant = Color(0xFF1D2430),
-    error = Color(0xFFFF6B6B),
-    onError = Color(0xFF3B0909)
+    primary = IvoryPrimary,
+    onPrimary = GraphiteBg,
+    primaryContainer = GraphiteElevated,
+    onPrimaryContainer = IvoryPrimary,
+    secondary = SportCoral,
+    onSecondary = Color(0xFF1A0902),
+    secondaryContainer = SportCoralContainer,
+    onSecondaryContainer = Color(0xFFFFD8C4),
+    tertiary = SecondarySteel,
+    onTertiary = GraphiteBg,
+    background = GraphiteBg,
+    onBackground = IvoryPrimary,
+    surface = GraphiteSurface,
+    onSurface = IvoryPrimary,
+    surfaceVariant = GraphiteElevated,
+    onSurfaceVariant = MutedSlate,
+    outline = GraphiteOutline,
+    outlineVariant = Color(0xFF1C212B),
+    error = Color(0xFFE55353),
+    onError = Color(0xFF2B0707)
 )
 
 private val WearFitTypography = Typography(
     headlineMedium = TextStyle(
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 28.sp,
-        lineHeight = 32.sp,
+        fontSize = 26.sp,
+        lineHeight = 30.sp,
         letterSpacing = (-0.6).sp
     ),
     headlineSmall = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
+        fontSize = 21.sp,
+        lineHeight = 26.sp,
         letterSpacing = (-0.4).sp
     ),
     titleLarge = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
+        fontSize = 19.sp,
         lineHeight = 24.sp,
         letterSpacing = (-0.3).sp
     ),
     titleMedium = TextStyle(
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
-        lineHeight = 22.sp
+        lineHeight = 21.sp
     ),
     titleSmall = TextStyle(
         fontWeight = FontWeight.SemiBold,
@@ -75,7 +80,7 @@ private val WearFitTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.15.sp
     ),
     labelSmall = TextStyle(
         fontWeight = FontWeight.Medium,

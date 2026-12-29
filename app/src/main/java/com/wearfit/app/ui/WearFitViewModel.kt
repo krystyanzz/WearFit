@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.wearfit.app.data.ai.CoachPersona
+import com.wearfit.app.data.ai.CoachPersonaCatalog
 import com.wearfit.app.data.ai.CoachSuggestedExercise
 import com.wearfit.app.data.ai.CoachSuggestedPlan
 import com.wearfit.app.data.ai.WorkoutCoachParser
@@ -57,6 +59,9 @@ data class ActiveExerciseUi(
     val catalogExerciseId: String?,
     val exerciseName: String,
     val muscleGroup: String,
+    val primaryMuscles: Set<String> = emptySet(),
+    val secondaryMuscles: Set<String> = emptySet(),
+    val instructions: String = "",
     val originalTargetSets: Int = 3,
     val targetReps: String,
     val restSeconds: Int,
@@ -125,6 +130,7 @@ class WearFitViewModel(
 
     private val coachService = WorkoutCoachService()
     private var nextCoachMessageId = 1L
+    private var allPersonas: List<CoachPersona> = emptyList()
 
     private val _coachState = MutableStateFlow(
         CoachUiState(
@@ -151,11 +157,32 @@ class WearFitViewModel(
         viewModelScope.launch {
             repository.ensureCatalogLoaded()
             repository.seedInitialPlansOnce()
+            loadCoachPersonasAndSuggestions()
             loadCatalogFilters()
             refreshCatalogResults()
             restoreActiveSessionIfPresent()
             refreshHealthOverview()
             autoSyncRecentSessions()
+        }
+    }
+
+    private suspend fun loadCoachPersonasAndSuggestions() {
+        allPersonas = repository.loadCoachPersonas()
+        rotateCoachSuggestions()
+    }
+
+    fun rotateCoachSuggestions() {
+        if (allPersonas.isEmpty()) return
+        val picks = CoachPersonaCatalog.pickDynamicSuggestions(
+            personas = allPersonas,
+            count = 10,
+            seed = System.nanoTime()
+        )
+        _coachState.update { state ->
+            state.copy(
+                quickSuggestions = picks.map { it.name },
+                rotatingHints = picks.map { it.promptHint }
+            )
         }
     }
 
@@ -281,7 +308,8 @@ class WearFitViewModel(
             var response = coachService.requestWorkout(
                 prompt = prompt,
                 apiKey = current.apiKey,
-                modelId = current.modelId
+                modelId = current.modelId,
+                personas = allPersonas
             )
 
             // Fallback smart builder using the local 873-exercise catalog when no remote key & no preset matched
@@ -578,6 +606,18 @@ class WearFitViewModel(
     ): ActiveExerciseUi {
         val lastSets = repository.getLastSessionSetsForExercise(catalogExerciseId, name)
         val historySets = repository.getCompletedHistoryForExercise(catalogExerciseId, name).map { it.set }
+        val catalogEntry = catalogExerciseId?.let { repository.getCatalogExerciseById(it) }
+            ?: repository.searchCatalog(query = name).firstOrNull()
+        val primarySet = buildSet {
+            if (!catalogEntry?.primaryMuscle.isNullOrBlank()) add(catalogEntry!!.primaryMuscle)
+            else if (muscleGroup.isNotBlank()) add(muscleGroup)
+        }
+        val secondarySet = catalogEntry?.secondaryMuscles
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toSet()
+            .orEmpty()
         val baseline = ProgressCalculator.computeBaseline(historySets)
         val fallbackReps = targetReps.substringBefore("-").filter { it.isDigit() }.ifEmpty { "10" }
 
@@ -594,9 +634,12 @@ class WearFitViewModel(
         }
 
         return ActiveExerciseUi(
-            catalogExerciseId = catalogExerciseId,
+            catalogExerciseId = catalogExerciseId ?: catalogEntry?.id,
             exerciseName = name,
             muscleGroup = muscleGroup,
+            primaryMuscles = primarySet,
+            secondaryMuscles = secondarySet,
+            instructions = catalogEntry?.instructions.orEmpty(),
             originalTargetSets = targetSets.coerceIn(1, 15),
             targetReps = targetReps,
             restSeconds = restSeconds,

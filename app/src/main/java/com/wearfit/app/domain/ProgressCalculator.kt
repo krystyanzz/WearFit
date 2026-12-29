@@ -45,7 +45,8 @@ data class OverallProgressSummary(
     val workoutsLast7Days: Int,
     val workoutsLast30Days: Int,
     val totalVolumeLast30DaysKg: Double,
-    val exerciseSummaries: List<ExerciseProgressSummary>
+    val exerciseSummaries: List<ExerciseProgressSummary>,
+    val weeklyMuscleIntensity: Map<String, Float> = emptyMap()
 )
 
 object ProgressCalculator {
@@ -88,7 +89,8 @@ object ProgressCalculator {
 
     fun buildOverallProgress(
         allSets: List<LoggedSetWithSessionTime>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        muscleByCatalogId: Map<String, String> = emptyMap()
     ): OverallProgressSummary {
         val sets = allSets.filter { it.set.countsForProgress() && it.sessionStartedAt <= nowMillis }
         val recent = sets.filter { it.sessionStartedAt >= nowMillis - 30 * DAY_MILLIS }
@@ -97,12 +99,47 @@ object ProgressCalculator {
             .map { (key, entries) -> summarize(key, entries) }
             .sortedWith(compareByDescending<ExerciseProgressSummary> { it.totalSessions }
                 .thenBy { it.exerciseName.lowercase() })
+
+        val last7DaysSets = sets.filter { it.sessionStartedAt >= nowMillis - 7 * DAY_MILLIS }
+        val rawCounts = mutableMapOf<String, Int>()
+        for (row in last7DaysSets) {
+            val muscle = row.set.catalogExerciseId?.let { muscleByCatalogId[it] }
+                ?.takeIf { it.isNotBlank() }
+                ?: inferMuscleFromName(row.set.exerciseName)
+            if (muscle.isNotBlank()) {
+                rawCounts[muscle] = (rawCounts[muscle] ?: 0) + 1
+            }
+        }
+        val maxSets = rawCounts.values.maxOrNull()?.coerceAtLeast(1) ?: 1
+        val heatmap = rawCounts.mapValues { (_, count) ->
+            (count.toFloat() / maxSets.toFloat()).coerceIn(0.2f, 1f)
+        }
+
         return OverallProgressSummary(
             workoutsLast7Days = recent.values.count { it.first().sessionStartedAt >= nowMillis - 7 * DAY_MILLIS },
             workoutsLast30Days = recent.size,
             totalVolumeLast30DaysKg = recent.values.sumOf { it.volume() },
-            exerciseSummaries = summaries
+            exerciseSummaries = summaries,
+            weeklyMuscleIntensity = heatmap
         )
+    }
+
+    private fun inferMuscleFromName(name: String): String {
+        val n = name.lowercase()
+        return when {
+            n.contains("supino") || n.contains("crucifixo") || n.contains("peito") -> "peito"
+            n.contains("puxada") || n.contains("pulldown") || n.contains("barra fixa") -> "dorsais"
+            n.contains("remada") || n.contains("terra") -> "meio-das-costas"
+            n.contains("pélvica") || n.contains("pelvica") || n.contains("glúteo") || n.contains("gluteo") || n.contains("búlgaro") || n.contains("bulgaro") -> "gluteos"
+            n.contains("stiff") || n.contains("flexora") -> "isquiotibiais"
+            n.contains("agachamento") || n.contains("leg press") || n.contains("extens") -> "quadriceps"
+            n.contains("desenvolvimento") || n.contains("elevação lateral") || n.contains("elevacao lateral") || n.contains("ombro") -> "ombros"
+            n.contains("rosca") -> "biceps"
+            n.contains("tríceps") || n.contains("triceps") -> "triceps"
+            n.contains("panturrilha") -> "panturrilhas"
+            n.contains("abdom") || n.contains("prancha") -> "abdominais"
+            else -> ""
+        }
     }
 
     private fun List<LoggedSetWithSessionTime>.volume() = sumOf { it.set.weightKg * it.set.reps }
