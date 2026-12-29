@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -43,9 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,14 +68,12 @@ import com.wearfit.app.ui.components.ExercisePickerSheet
 import com.wearfit.app.ui.components.PickedExerciseConfig
 import com.wearfit.app.ui.theme.GraphiteOutline
 import com.wearfit.app.ui.theme.SportCoral
-import kotlinx.coroutines.delay
 
 @Composable
 fun PlansScreen(
     plans: List<WorkoutPlanWithExercises>,
     healthOverview: HealthOverview,
     progressSummary: OverallProgressSummary,
-    rotatingCoachHints: List<String>,
     catalogState: CatalogPickerState,
     onOpenHealthSheet: () -> Unit,
     onOpenCoach: () -> Unit,
@@ -105,18 +101,7 @@ fun PlansScreen(
     var expandedPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
     var exerciseToEdit by remember { mutableStateOf<ExerciseTemplateEntity?>(null) }
     var exerciseToDelete by remember { mutableStateOf<ExerciseTemplateEntity?>(null) }
-    var hintIndex by rememberSaveable { mutableIntStateOf(0) }
     val planForNewExercise = plans.firstOrNull { it.plan.id == planForNewExerciseId }
-
-    LaunchedEffect(rotatingCoachHints) {
-        if (rotatingCoachHints.size <= 1) return@LaunchedEffect
-        while (true) {
-            delay(4_500L)
-            hintIndex = (hintIndex + 1) % rotatingCoachHints.size
-        }
-    }
-
-    val currentCoachHint = rotatingCoachHints.getOrElse(hintIndex) { "Peça um treino pronto..." }
     val featuredPlan = plans.firstOrNull()
 
     LazyColumn(
@@ -134,12 +119,23 @@ fun PlansScreen(
                 Text("WearFit", style = MaterialTheme.typography.headlineMedium)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     WatchStatusPill(
                         connected = healthOverview.hasAnyPermission,
                         onClick = onOpenHealthSheet
                     )
+                    IconButton(
+                        onClick = onReplayTutorial,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = "Ver tutorial",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                     FilledIconButton(
                         onClick = { showCreatePlanDialog = true },
                         shape = CircleShape,
@@ -219,42 +215,6 @@ fun PlansScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Começar agora", fontWeight = FontWeight.Bold)
                         }
-                    }
-                }
-            }
-
-            // Dynamic Coach bar (no AI jargon, rotates through 100 influencers)
-            item(key = "coach_entry", contentType = "coach_entry") {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = onOpenCoach)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Coach", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = "\"$currentCoachHint\"",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
                     }
                 }
             }

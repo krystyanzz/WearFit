@@ -44,9 +44,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -140,6 +140,8 @@ class WearFitViewModel(
     private val _coachState = MutableStateFlow(
         CoachUiState(
             userProfile = repository.getUserTrainingProfile(),
+            proxyUrl = repository.getCoachProxyUrl(),
+            deviceId = repository.getOrCreateCoachDeviceId(),
             apiKey = repository.getCoachApiKey(),
             modelId = repository.getCoachModelId()
         )
@@ -314,11 +316,13 @@ class WearFitViewModel(
         repository.setPreferredWeightStepKg(stepKg)
     }
 
-    fun updateCoachSettings(apiKey: String, modelId: String) {
+    fun updateCoachSettings(proxyUrl: String, apiKey: String, modelId: String) {
         val cleanModel = modelId.trim().ifBlank { WorkoutCoachService.DEFAULT_FREE_MODEL }
+        repository.setCoachProxyUrl(proxyUrl)
+        val endpoint = repository.getCoachProxyUrl()
         repository.setCoachApiKey(apiKey)
         repository.setCoachModelId(cleanModel)
-        _coachState.update { it.copy(apiKey = apiKey.trim(), modelId = cleanModel) }
+        _coachState.update { it.copy(proxyUrl = endpoint, apiKey = apiKey.trim(), modelId = cleanModel) }
         _snackbarMessage.value = "Configuração do Coach salva."
     }
 
@@ -360,6 +364,8 @@ class WearFitViewModel(
                 userPlans = currentUserPlans,
                 personas = allPersonas,
                 lastSuggestedSplit = lastSplit,
+                proxyUrl = current.proxyUrl,
+                deviceId = current.deviceId,
                 apiKey = current.apiKey,
                 modelId = current.modelId,
                 userProfile = current.userProfile
@@ -394,7 +400,7 @@ class WearFitViewModel(
                         )
                         val cmp = CoachSplitComparator.compare(currentUserPlans, split)
                         response = response.copy(
-                            reply = "Montei um treino focado em $muscleLabel para você. Se quiser, posso expandir isso para uma carteira semanal completa de 4 ou 5 dias!",
+                            reply = response.reply + "\n\nMontei um treino focado em $muscleLabel para você. Se quiser, posso expandir isso para uma carteira semanal completa de 4 ou 5 dias!",
                             split = split.copy(comparison = cmp)
                         )
                     }

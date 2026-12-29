@@ -196,7 +196,6 @@ fun WearFitApp(viewModel: WearFitViewModel) {
                     plans = plans,
                     healthOverview = healthOverview,
                     progressSummary = overallProgress,
-                    rotatingCoachHints = coachState.rotatingHints,
                     catalogState = catalogState,
                     onOpenHealthSheet = { showHealthSheet = true },
                     onReplayTutorial = viewModel::replayOnboardingTutorial,

@@ -79,6 +79,8 @@ data class CoachUiState(
     val userProfile: UserTrainingProfile = UserTrainingProfile(),
     val messages: List<CoachChatMessage> = emptyList(),
     val isLoading: Boolean = false,
+    val proxyUrl: String = "",
+    val deviceId: String = "",
     val apiKey: String = "",
     val modelId: String = "qwen/qwen-2.5-72b-instruct:free",
     val quickSuggestions: List<String> = listOf(
@@ -106,7 +108,7 @@ fun CoachScreen(
     onRotateSuggestions: () -> Unit,
     onApplySplit: (CoachWorkoutSplit, replaceExisting: Boolean) -> Unit,
     onStartDay: (CoachSuggestedPlan) -> Unit,
-    onSaveSettings: (apiKey: String, modelId: String) -> Unit,
+    onSaveSettings: (proxyUrl: String, apiKey: String, modelId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
@@ -361,11 +363,12 @@ fun CoachScreen(
 
     if (showSettings) {
         CoachSettingsDialog(
+            initialProxy = state.proxyUrl,
             initialKey = state.apiKey,
             initialModel = state.modelId,
             onDismiss = { showSettings = false },
-            onSave = { key, model ->
-                onSaveSettings(key, model)
+            onSave = { proxy, key, model ->
+                onSaveSettings(proxy, key, model)
                 showSettings = false
             }
         )
@@ -558,12 +561,14 @@ private fun MultiDaySplitCard(
 
 @Composable
 private fun CoachSettingsDialog(
+    initialProxy: String,
     initialKey: String,
     initialModel: String,
     onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit
+    onSave: (String, String, String) -> Unit
 ) {
-    var apiKey by rememberSaveable { mutableStateOf(initialKey) }
+    var proxy by rememberSaveable { mutableStateOf(initialProxy) }
+    var apiKey by remember { mutableStateOf(initialKey) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -571,14 +576,21 @@ private fun CoachSettingsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Use uma chave para ativar a conversa online e a busca na internet.",
+                    text = "O servidor tem prioridade. Sem conexão, o Coach usa as carteiras offline.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
+                    value = proxy,
+                    onValueChange = { proxy = it },
+                    label = { Text("Servidor do Coach (opcional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
-                    label = { Text("Chave API (opcional)") },
+                    label = { Text("Chave pessoal (opcional)") },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -586,7 +598,7 @@ private fun CoachSettingsDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(apiKey, initialModel) }) { Text("Salvar") }
+            Button(onClick = { onSave(proxy, apiKey, initialModel) }) { Text("Salvar") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancelar") }

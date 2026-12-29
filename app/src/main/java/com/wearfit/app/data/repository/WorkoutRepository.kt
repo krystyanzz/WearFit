@@ -1,5 +1,7 @@
 package com.wearfit.app.data.repository
 
+import com.wearfit.app.BuildConfig
+import java.util.UUID
 import com.wearfit.app.data.ai.UserTrainingProfile
 import android.content.Context
 import androidx.room.withTransaction
@@ -148,6 +150,19 @@ class WorkoutRepository(
 
     fun setPreferredWeightStepKg(stepKg: Double) {
         prefs.edit().putFloat(KEY_WEIGHT_STEP, stepKg.toFloat()).apply()
+    }
+
+    @Synchronized
+    fun getOrCreateCoachDeviceId(): String =
+        prefs.getString(KEY_COACH_DEVICE, null) ?: UUID.randomUUID().toString().also {
+            prefs.edit().putString(KEY_COACH_DEVICE, it).apply()
+        }
+
+    fun getCoachProxyUrl(): String =
+        prefs.getString(KEY_COACH_PROXY, null) ?: BuildConfig.COACH_PROXY_URL
+
+    fun setCoachProxyUrl(url: String) {
+        prefs.edit().putString(KEY_COACH_PROXY, url.trim().takeIf { it.isNotEmpty() }).apply()
     }
 
     fun getCoachApiKey(): String = prefs.getString(KEY_COACH_API_KEY, "").orEmpty()
@@ -331,6 +346,8 @@ class WorkoutRepository(
     companion object {
         private const val KEY_TUTORIAL_SEEN = "onboarding_tutorial_seen"
         private const val KEY_WEIGHT_STEP = "preferred_weight_step_kg"
+        private const val KEY_COACH_DEVICE = "coach_device_id"
+        private const val KEY_COACH_PROXY = "coach_proxy_url"
         private const val KEY_COACH_API_KEY = "coach_openrouter_api_key"
         private const val KEY_COACH_MODEL = "coach_openrouter_model"
     }

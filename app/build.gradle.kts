@@ -9,6 +9,9 @@ android {
     compileSdk = 36
 
     defaultConfig {
+        val proxyUrl = providers.gradleProperty("WEARFIT_COACH_PROXY_URL").orElse("").get()
+            .trim().replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "COACH_PROXY_URL", "\"$proxyUrl\"")
         applicationId = "com.wearfit.app"
         minSdk = 26
         targetSdk = 35
@@ -37,6 +40,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

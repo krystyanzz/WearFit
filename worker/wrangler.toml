@@ -1,0 +1,12 @@
+name = "wearfit-coach-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+DAILY_LIMIT = "20"
+PRIMARY_MODEL = "qwen/qwen-2.5-72b-instruct:free"
+FALLBACK_MODEL = "openrouter/free"
+
+# [[kv_namespaces]]
+# binding = "RATE_LIMIT_KV"
+# id = "YOUR_NAMESPACE_ID"

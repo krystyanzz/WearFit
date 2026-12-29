@@ -10,9 +10,38 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 
 object WorkoutCoachParser {
+    fun normalizeProxyEndpoint(baseUrl: String): String? {
+        val base = baseUrl.trim().trimEnd('/')
+        val uri = runCatching { URI(base) }.getOrNull() ?: return null
+        if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank() ||
+            uri.userInfo != null || uri.query != null || uri.fragment != null ||
+            uri.port == 0 || uri.port > 65535
+        ) return null
+        return if (base.endsWith("/v1/coach")) base else "$base/v1/coach"
+    }
+
+    fun parseProxyResponse(status: Int, body: String): CoachResponse? {
+        val json = runCatching { JSONObject(body) }.getOrNull()
+        return when (status) {
+            200 -> (json?.opt("content") as? String)?.let(::parseAssistantContent)
+            429 -> CoachResponse(
+                reply = (json?.opt("message") as? String)?.trim().orEmpty().ifBlank {
+                    "Limite diário de mensagens online atingido. Continuo aqui com as 100 carteiras offline!"
+                }
+            )
+            else -> null
+        }
+    }
+
+    internal fun parseAssistantContent(content: String): CoachResponse? =
+        parseAiJson(content) ?: content.trim().takeIf { it.isNotEmpty() }?.let {
+            CoachResponse(reply = it, usedRemoteAi = true)
+        }
+
 
     fun extractProfileFromUserText(text: String): UserTrainingProfile {
         val norm = ExerciseCatalogFormatter.normalizeForSearch(text)
@@ -197,20 +226,19 @@ class WorkoutCoachService {
         lastSuggestedSplit: CoachWorkoutSplit?,
         apiKey: String,
         modelId: String = DEFAULT_FREE_MODEL,
-        userProfile: UserTrainingProfile = UserTrainingProfile()
+        userProfile: UserTrainingProfile = UserTrainingProfile(),
+        proxyUrl: String = "",
+        deviceId: String = ""
     ): CoachResponse = withContext(Dispatchers.IO) {
         val extracted = WorkoutCoachParser.extractProfileFromUserText(prompt)
         val effectiveProfile = userProfile.mergedWith(extracted)
         val matchedPersona = CoachPersonaCatalog.findMatchingPersona(prompt, personas)
         val requestedDays = WorkoutCoachParser.detectRequestedDaysCount(prompt)
 
-        // 1) If remote API key is configured, feed Qwen with:
-        //    - full multi-turn conversation history
-        //    - user's current workout split from Room
-        //    - local persona reference (if matched)
-        //    - live web search ONLY when user explicitly insists or Qwen signals needsWebSearch=true!
+        val endpoint = WorkoutCoachParser.normalizeProxyEndpoint(proxyUrl)
         val trimmedKey = apiKey.trim()
-        if (trimmedKey.isNotEmpty()) {
+        var limitNotice: String? = null
+        if (endpoint != null || (proxyUrl.isBlank() && trimmedKey.isNotEmpty())) {
             val explicitWeb = matchedPersona == null && WorkoutCoachParser.userExplicitlyAskedWebSearch(prompt)
             val initialWebSnippets = if (explicitWeb) {
                 WebWorkoutResearcher.fetchWorkoutSnippets(prompt)
@@ -219,34 +247,27 @@ class WorkoutCoachService {
             val userContext = effectiveProfile.toPromptContext() + "\n" + CoachSplitComparator.summarizeUserPlansForPrompt(userPlans)
             val baseReference = buildReferenceContext(matchedPersona, userPlans, initialWebSnippets)
 
-            val modelsToTry = listOf(modelId.ifBlank { DEFAULT_FREE_MODEL }, FALLBACK_FREE_MODEL).distinct()
+            // The proxy handles its own model fallback. Never forward the personal key to it.
+            val modelsToTry = if (endpoint != null) listOf(null)
+                else listOf(modelId.ifBlank { DEFAULT_FREE_MODEL }, FALLBACK_FREE_MODEL).distinct()
             for (model in modelsToTry) {
-                var remote = callOpenRouterConversational(
-                    prompt = prompt,
-                    history = history,
-                    userContext = userContext,
-                    referenceContext = baseReference,
-                    apiKey = trimmedKey,
-                    model = model
+                fun request(reference: String) = callCoach(
+                    prompt, history, userContext, reference,
+                    endpoint, deviceId, if (endpoint == null) trimmedKey else "", model
                 )
 
-                // Second pass with live web grounding ONLY if Qwen explicitly didn't know the workout
-                if (remote != null && remote.needsWebSearch && !explicitWeb && matchedPersona == null) {
-                    val webSnippets = WebWorkoutResearcher.fetchWorkoutSnippets(prompt)
-                    if (webSnippets.isNotBlank()) {
-                        val enrichedRef = buildReferenceContext(null, userPlans, webSnippets)
-                        remote = callOpenRouterConversational(
-                            prompt = prompt,
-                            history = history,
-                            userContext = userContext,
-                            referenceContext = enrichedRef,
-                            apiKey = trimmedKey,
-                            model = model
-                        ) ?: remote
+                var remote = request(baseReference) ?: continue
+                if (remote.needsWebSearch && !explicitWeb && matchedPersona == null) {
+                    val snippets = WebWorkoutResearcher.fetchWorkoutSnippets(prompt)
+                    if (snippets.isNotBlank()) {
+                        remote = request(buildReferenceContext(null, userPlans, snippets)) ?: remote
                     }
                 }
 
-                if (remote != null) {
+                if (!remote.usedRemoteAi) {
+                    limitNotice = remote.reply
+                    break
+                } else {
                     val enrichedSplit = remote.split?.let { s ->
                         val cmp = CoachSplitComparator.compare(userPlans, s)
                         s.copy(comparison = cmp)
@@ -258,6 +279,7 @@ class WorkoutCoachService {
 
         fun local(reply: String, split: CoachWorkoutSplit? = null): CoachResponse {
             val message = buildString {
+                limitNotice?.let { append("$it\n\n") }
                 append(reply)
                 effectiveProfile.limitations?.takeUnless { it == "Nenhuma" }?.let {
                     append("\nAjuste carga e amplitude para evitar desconforto em $it.")
@@ -326,26 +348,34 @@ class WorkoutCoachService {
         }
     }.trim()
 
-    private fun callOpenRouterConversational(
+    private fun callCoach(
         prompt: String,
         history: List<CoachTurn>,
         userContext: String,
         referenceContext: String,
+        endpoint: String?,
+        deviceId: String,
         apiKey: String,
-        model: String
+        model: String?
     ): CoachResponse? {
         var connection: HttpURLConnection? = null
         return try {
-            val url = URL(OPENROUTER_ENDPOINT)
+            val url = URL(endpoint ?: OPENROUTER_ENDPOINT)
             connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
                 readTimeout = 45_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Authorization", "Bearer $apiKey")
-                setRequestProperty("HTTP-Referer", "https://github.com/krystyanzz/WearFit")
-                setRequestProperty("X-Title", "WearFit Coach")
+                instanceFollowRedirects = false
+                if (endpoint != null) {
+                    setRequestProperty("X-WearFit-Client", "android")
+                    setRequestProperty("X-WearFit-Device", deviceId)
+                } else {
+                    setRequestProperty("Authorization", "Bearer $apiKey")
+                    setRequestProperty("HTTP-Referer", "https://github.com/krystyanzz/WearFit")
+                    setRequestProperty("X-Title", "WearFit Coach")
+                }
             }
 
             val fullSystem = buildString {
@@ -371,7 +401,7 @@ class WorkoutCoachService {
             }
 
             val payload = JSONObject().apply {
-                put("model", model)
+                if (model != null) put("model", model)
                 put("temperature", 0.5)
                 put("max_tokens", 1600)
                 put("messages", messages)
@@ -381,11 +411,17 @@ class WorkoutCoachService {
                 os.write(payload.toString().toByteArray(Charsets.UTF_8))
             }
 
-            if (connection.responseCode !in 200..299) return null
+            val status = connection.responseCode
+            if (endpoint != null && status == 429) {
+                val error = runCatching { connection.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull()
+                return WorkoutCoachParser.parseProxyResponse(status, error.orEmpty())
+            }
+            if (status !in 200..299) return null
 
             val body = BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8)).use {
                 it.readText()
             }
+            if (endpoint != null) return WorkoutCoachParser.parseProxyResponse(status, body)
             val content = JSONObject(body)
                 .optJSONArray("choices")
                 ?.optJSONObject(0)
@@ -393,11 +429,7 @@ class WorkoutCoachService {
                 ?.optString("content", "")
                 .orEmpty()
 
-            // If model answered with plain conversational text (no JSON), still show it gracefully
-            WorkoutCoachParser.parseAiJson(content)
-                ?: content.trim().takeIf { it.isNotEmpty() }?.let {
-                    CoachResponse(reply = it, split = null, usedRemoteAi = true)
-                }
+            WorkoutCoachParser.parseAssistantContent(content)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
