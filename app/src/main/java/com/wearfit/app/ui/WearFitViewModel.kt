@@ -6,8 +6,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.wearfit.app.data.ai.CoachPersona
 import com.wearfit.app.data.ai.CoachPersonaCatalog
+import com.wearfit.app.data.ai.CoachSplitComparator
 import com.wearfit.app.data.ai.CoachSuggestedExercise
 import com.wearfit.app.data.ai.CoachSuggestedPlan
+import com.wearfit.app.data.ai.CoachTurn
+import com.wearfit.app.data.ai.CoachWorkoutSplit
 import com.wearfit.app.data.ai.WorkoutCoachParser
 import com.wearfit.app.data.ai.WorkoutCoachService
 import com.wearfit.app.data.catalog.ExerciseCatalogFormatter
@@ -300,40 +303,56 @@ class WearFitViewModel(
         val prompt = rawPrompt.trim()
         if (prompt.isEmpty() || _coachState.value.isLoading) return
 
+        val previousMessages = _coachState.value.messages
+        val historyTurns = previousMessages.map { CoachTurn(isUser = it.isUser, text = it.text) }
+        val lastSplit = previousMessages.lastOrNull { it.split != null }?.split
+
         val userMsg = CoachChatMessage(id = nextCoachMessageId++, isUser = true, text = prompt)
         _coachState.update { it.copy(messages = it.messages + userMsg, isLoading = true) }
 
         viewModelScope.launch {
             val current = _coachState.value
-            var response = coachService.requestWorkout(
+            val currentUserPlans = plans.value
+            var response = coachService.requestConversationTurn(
                 prompt = prompt,
+                history = historyTurns,
+                userPlans = currentUserPlans,
+                personas = allPersonas,
+                lastSuggestedSplit = lastSplit,
                 apiKey = current.apiKey,
-                modelId = current.modelId,
-                personas = allPersonas
+                modelId = current.modelId
             )
 
-            // Fallback smart builder using the local 873-exercise catalog when no remote key & no preset matched
-            if (response.plan == null) {
+            // Fallback smart builder when user asks for a specific muscle without matching a persona
+            if (response.split == null) {
                 val muscleKey = WorkoutCoachParser.detectPrimaryMuscleFilter(prompt)
                 if (muscleKey != null) {
                     val catalogMatches = repository.searchCatalog(muscle = muscleKey).take(5)
                     if (catalogMatches.isNotEmpty()) {
                         val muscleLabel = ExerciseCatalogFormatter.formatMuscleLabel(muscleKey)
+                        val dayPlan = CoachSuggestedPlan(
+                            dayLabel = "Dia 1",
+                            planName = "Treino de $muscleLabel",
+                            description = "Foco em $muscleLabel",
+                            exercises = catalogMatches.map { ex ->
+                                CoachSuggestedExercise(
+                                    name = ex.name,
+                                    muscleGroup = muscleLabel,
+                                    sets = 4,
+                                    reps = "8-12",
+                                    restSeconds = 75
+                                )
+                            }
+                        )
+                        val split = CoachWorkoutSplit(
+                            splitName = "Foco em $muscleLabel",
+                            summary = "Exercícios selecionados do catálogo",
+                            days = listOf(dayPlan)
+                        )
+                        val cmp = CoachSplitComparator.compare(currentUserPlans, split)
                         response = response.copy(
-                            reply = "Montei um treino de $muscleLabel direto do catálogo.",
-                            plan = CoachSuggestedPlan(
-                                planName = "Treino de $muscleLabel",
-                                description = "Catálogo WearFit",
-                                exercises = catalogMatches.map { ex ->
-                                    CoachSuggestedExercise(
-                                        name = ex.name,
-                                        muscleGroup = muscleLabel,
-                                        sets = 4,
-                                        reps = "8-12",
-                                        restSeconds = 75
-                                    )
-                                }
-                            )
+                            reply = "Montei um treino focado em $muscleLabel para você. Se quiser, posso expandir isso para uma carteira semanal completa de 4 ou 5 dias!",
+                            split = split.copy(comparison = cmp)
                         )
                     }
                 }
@@ -343,38 +362,56 @@ class WearFitViewModel(
                 id = nextCoachMessageId++,
                 isUser = false,
                 text = response.reply,
-                plan = response.plan
+                split = response.split
             )
             _coachState.update { it.copy(messages = it.messages + coachMsg, isLoading = false) }
         }
     }
 
-    fun applyCoachPlan(suggested: CoachSuggestedPlan, startImmediately: Boolean) {
+    fun applyCoachSplit(split: CoachWorkoutSplit, replaceExisting: Boolean) {
+        if (split.days.isEmpty()) return
         viewModelScope.launch {
-            val planId = repository.createPlan(suggested.planName, suggested.description)
-            for (ex in suggested.exercises) {
-                val matched = repository.searchCatalog(query = ex.name).firstOrNull()
-                repository.addExercise(
-                    planId = planId,
-                    catalogExerciseId = matched?.id,
-                    name = matched?.name ?: ex.name,
-                    muscleGroup = ex.muscleGroup.ifBlank {
-                        matched?.primaryMuscle?.let(ExerciseCatalogFormatter::formatMuscleLabel).orEmpty()
-                    },
-                    targetSets = ex.sets,
-                    targetReps = ex.reps,
-                    restSeconds = ex.restSeconds
-                )
+            if (replaceExisting) {
+                repository.deleteAllPlans()
             }
-            if (startImmediately) {
-                val fullPlan = repository.getPlanWithExercises(planId)
-                if (fullPlan != null) {
-                    startWorkout(fullPlan)
-                }
+            for (day in split.days) {
+                insertCoachPlanDay(day)
+            }
+            _snackbarMessage.value = if (replaceExisting) {
+                "Carteira atualizada (${split.days.size} dias)!"
             } else {
-                _snackbarMessage.value = "\"${suggested.planName}\" salva em Treinos."
+                "${split.days.size} fichas adicionadas em Hoje!"
             }
         }
+    }
+
+    fun startCoachDay(day: CoachSuggestedPlan) {
+        viewModelScope.launch {
+            val planId = insertCoachPlanDay(day)
+            val fullPlan = repository.getPlanWithExercises(planId)
+            if (fullPlan != null) {
+                startWorkout(fullPlan)
+            }
+        }
+    }
+
+    private suspend fun insertCoachPlanDay(day: CoachSuggestedPlan): Long {
+        val planId = repository.createPlan(day.planName, day.description)
+        for (ex in day.exercises) {
+            val matched = repository.searchCatalog(query = ex.name).firstOrNull()
+            repository.addExercise(
+                planId = planId,
+                catalogExerciseId = matched?.id,
+                name = matched?.name ?: ex.name,
+                muscleGroup = ex.muscleGroup.ifBlank {
+                    matched?.primaryMuscle?.let(ExerciseCatalogFormatter::formatMuscleLabel).orEmpty()
+                },
+                targetSets = ex.sets,
+                targetReps = ex.reps,
+                restSeconds = ex.restSeconds
+            )
+        }
+        return planId
     }
 
     fun refreshHealthOverview() {
@@ -609,7 +646,8 @@ class WearFitViewModel(
         val catalogEntry = catalogExerciseId?.let { repository.getCatalogExerciseById(it) }
             ?: repository.searchCatalog(query = name).firstOrNull()
         val primarySet = buildSet {
-            if (!catalogEntry?.primaryMuscle.isNullOrBlank()) add(catalogEntry!!.primaryMuscle)
+            val catalogMuscle = catalogEntry?.primaryMuscle
+            if (!catalogMuscle.isNullOrBlank()) add(catalogMuscle)
             else if (muscleGroup.isNotBlank()) add(muscleGroup)
         }
         val secondarySet = catalogEntry?.secondaryMuscles

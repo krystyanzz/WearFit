@@ -12,11 +12,21 @@ data class CoachPersona(
     val aliases: List<String>,
     val region: String,
     val tagline: String,
+    val daysPerWeek: Int,
     val promptHint: String,
-    val planName: String,
-    val reply: String,
-    val exercises: List<CoachSuggestedExercise>
-)
+    val splitName: String,
+    val summary: String,
+    val days: List<CoachSuggestedPlan>
+) {
+    fun toWorkoutSplit(comparison: SplitComparison? = null): CoachWorkoutSplit =
+        CoachWorkoutSplit(
+            splitName = splitName,
+            personaName = name,
+            summary = summary,
+            days = days,
+            comparison = comparison
+        )
+}
 
 class CoachPersonaCatalog(private val context: Context) {
 
@@ -49,25 +59,45 @@ class CoachPersonaCatalog(private val context: Context) {
                     }
                 }
 
-                val exArr = obj.optJSONArray("exercises")
-                val exercises = buildList {
-                    if (exArr != null) {
-                        for (e in 0 until exArr.length()) {
-                            val exObj = exArr.optJSONObject(e) ?: continue
-                            val exName = exObj.optString("name", "").trim()
-                            if (exName.isEmpty()) continue
-                            add(
-                                CoachSuggestedExercise(
-                                    name = exName,
-                                    muscleGroup = exObj.optString("muscleGroup", "").trim(),
-                                    sets = exObj.optInt("sets", 3).coerceIn(1, 15),
-                                    reps = exObj.optString("reps", "8-12").trim().ifEmpty { "8-12" },
-                                    restSeconds = exObj.optInt("restSeconds", 90).coerceIn(15, 600)
+                val daysArr = obj.optJSONArray("days")
+                val days = buildList {
+                    if (daysArr != null) {
+                        for (d in 0 until daysArr.length()) {
+                            val dayObj = daysArr.optJSONObject(d) ?: continue
+                            val exArr = dayObj.optJSONArray("exercises")
+                            val exercises = buildList {
+                                if (exArr != null) {
+                                    for (e in 0 until exArr.length()) {
+                                        val exObj = exArr.optJSONObject(e) ?: continue
+                                        val exName = exObj.optString("name", "").trim()
+                                        if (exName.isEmpty()) continue
+                                        add(
+                                            CoachSuggestedExercise(
+                                                name = exName,
+                                                muscleGroup = exObj.optString("muscleGroup", "").trim(),
+                                                sets = exObj.optInt("sets", 3).coerceIn(1, 15),
+                                                reps = exObj.optString("reps", "8-12").trim().ifEmpty { "8-12" },
+                                                restSeconds = exObj.optInt("restSeconds", 90).coerceIn(15, 600)
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            if (exercises.isNotEmpty()) {
+                                add(
+                                    CoachSuggestedPlan(
+                                        dayLabel = dayObj.optString("dayLabel", "Dia ${d + 1}"),
+                                        planName = dayObj.optString("planName", "$name — Dia ${d + 1}"),
+                                        description = dayObj.optString("description", ""),
+                                        exercises = exercises
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
+
+                if (days.isEmpty()) continue
 
                 result.add(
                     CoachPersona(
@@ -76,10 +106,11 @@ class CoachPersonaCatalog(private val context: Context) {
                         aliases = aliases,
                         region = obj.optString("region", "BR"),
                         tagline = obj.optString("tagline", ""),
+                        daysPerWeek = obj.optInt("daysPerWeek", days.size),
                         promptHint = obj.optString("promptHint", "Quero treinar como $name"),
-                        planName = obj.optString("planName", "Treino $name"),
-                        reply = obj.optString("reply", "Treino inspirado em $name pronto."),
-                        exercises = exercises
+                        splitName = obj.optString("splitName", "Carteira $name (${days.size} dias)"),
+                        summary = obj.optString("summary", ""),
+                        days = days
                     )
                 )
             }
@@ -90,7 +121,6 @@ class CoachPersonaCatalog(private val context: Context) {
             val normPrompt = ExerciseCatalogFormatter.normalizeForSearch(prompt)
             if (normPrompt.isBlank()) return null
 
-            // Prefer exact full name or longest alias match so short aliases don't falsely match words
             val paddedPrompt = " $normPrompt "
             var bestMatch: Pair<CoachPersona, Int>? = null
 

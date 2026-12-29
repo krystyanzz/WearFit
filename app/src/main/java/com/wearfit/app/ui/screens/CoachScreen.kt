@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +60,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wearfit.app.data.ai.CoachSuggestedPlan
+import com.wearfit.app.data.ai.CoachWorkoutSplit
+import com.wearfit.app.ui.theme.SecondarySteel
 import com.wearfit.app.ui.theme.SportCoral
 import kotlinx.coroutines.delay
 
@@ -66,7 +70,7 @@ data class CoachChatMessage(
     val id: Long,
     val isUser: Boolean,
     val text: String,
-    val plan: CoachSuggestedPlan? = null
+    val split: CoachWorkoutSplit? = null
 )
 
 @Immutable
@@ -76,32 +80,35 @@ data class CoachUiState(
     val apiKey: String = "",
     val modelId: String = "qwen/qwen-2.5-72b-instruct:free",
     val quickSuggestions: List<String> = listOf(
+        "Gracyanne Barbosa",
+        "Cristiano Ronaldo",
         "Ramon Dino",
         "Chris Bumstead",
         "Vivi Winkler",
-        "Sam Sulek",
-        "Renato Cariani",
-        "LeanBeefPatty"
+        "Sam Sulek"
     ),
     val rotatingHints: List<String> = listOf(
+        "Quero treinar igual a Gracyanne",
+        "Quero treinar igual o Cristiano Ronaldo",
         "Quero treinar como Ramon Dino",
-        "Quero treinar como Chris Bumstead",
-        "Quero treinar como Vivi Winkler",
-        "Quero treinar como Sam Sulek"
+        "Quero treinar como Chris Bumstead"
     )
 )
 
 @Composable
 fun CoachScreen(
     state: CoachUiState,
+    userPlansCount: Int,
     onSendPrompt: (String) -> Unit,
     onRotateSuggestions: () -> Unit,
-    onSavePlan: (CoachSuggestedPlan, startImmediately: Boolean) -> Unit,
+    onApplySplit: (CoachWorkoutSplit, replaceExisting: Boolean) -> Unit,
+    onStartDay: (CoachSuggestedPlan) -> Unit,
     onSaveSettings: (apiKey: String, modelId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var splitPendingApply by remember { mutableStateOf<CoachWorkoutSplit?>(null) }
     var hintIndex by rememberSaveable { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
 
@@ -126,14 +133,13 @@ fun CoachScreen(
         onSendPrompt(text)
     }
 
-    val placeholderHint = state.rotatingHints.getOrElse(hintIndex) { "Peça qualquer treino..." }
+    val placeholderHint = state.rotatingHints.getOrElse(hintIndex) { "Converse com seu Coach..." }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .imePadding()
     ) {
-        // Editorial header — zero AI jargon or model badges
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -173,18 +179,18 @@ fun CoachScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 28.dp, bottom = 12.dp),
+                            .padding(top = 24.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Text(
-                            text = "Qual treino hoje?",
+                            text = "Com quem você quer treinar hoje?",
                             style = MaterialTheme.typography.headlineSmall
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(state.quickSuggestions, key = { it }) { name ->
                                 FilterChip(
                                     selected = false,
-                                    onClick = { onSendPrompt("Quero treinar como $name") },
+                                    onClick = { onSendPrompt("Quero treinar igual $name") },
                                     label = { Text(name, maxLines = 1) }
                                 )
                             }
@@ -200,7 +206,16 @@ fun CoachScreen(
             ) { msg ->
                 CoachMessageBubble(
                     message = msg,
-                    onSavePlan = onSavePlan
+                    userPlansCount = userPlansCount,
+                    onQuickReply = onSendPrompt,
+                    onRequestApplySplit = { split ->
+                        if (userPlansCount > 0) {
+                            splitPendingApply = split
+                        } else {
+                            onApplySplit(split, false)
+                        }
+                    },
+                    onStartDay = onStartDay
                 )
             }
 
@@ -217,7 +232,7 @@ fun CoachScreen(
                             color = SportCoral
                         )
                         Text(
-                            text = "Montando ficha...",
+                            text = "Analisando treinos...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -235,7 +250,7 @@ fun CoachScreen(
                 items(state.quickSuggestions.take(6), key = { "bar_$it" }) { name ->
                     FilterChip(
                         selected = false,
-                        onClick = { onSendPrompt("Quero treinar como $name") },
+                        onClick = { onSendPrompt("Quero treinar igual $name") },
                         label = { Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                     )
                 }
@@ -287,6 +302,32 @@ fun CoachScreen(
         }
     }
 
+    splitPendingApply?.let { split ->
+        AlertDialog(
+            onDismissRequest = { splitPendingApply = null },
+            title = { Text("Aplicar carteira (${split.days.size} dias)?") },
+            text = {
+                Text("Você já tem $userPlansCount ficha(s). Quer substituir sua carteira atual ou adicionar esses ${split.days.size} dias junto? Seu histórico de treinos não é apagado.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onApplySplit(split, true)
+                        splitPendingApply = null
+                    }
+                ) { Text("Substituir carteira") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        onApplySplit(split, false)
+                        splitPendingApply = null
+                    }
+                ) { Text("Adicionar junto") }
+            }
+        )
+    }
+
     if (showSettings) {
         CoachSettingsDialog(
             initialKey = state.apiKey,
@@ -303,7 +344,10 @@ fun CoachScreen(
 @Composable
 private fun CoachMessageBubble(
     message: CoachChatMessage,
-    onSavePlan: (CoachSuggestedPlan, startImmediately: Boolean) -> Unit,
+    userPlansCount: Int,
+    onQuickReply: (String) -> Unit,
+    onRequestApplySplit: (CoachWorkoutSplit) -> Unit,
+    onStartDay: (CoachSuggestedPlan) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -331,23 +375,35 @@ private fun CoachMessageBubble(
             )
         }
 
-        message.plan?.let { plan ->
-            GeneratedPlanCard(
-                plan = plan,
-                onStart = { onSavePlan(plan, true) },
-                onSave = { onSavePlan(plan, false) }
+        message.split?.let { split ->
+            MultiDaySplitCard(
+                split = split,
+                userPlansCount = userPlansCount,
+                onAdaptToUserDays = {
+                    if (userPlansCount in 2..6) {
+                        onQuickReply("Adapta essa carteira para $userPlansCount dias")
+                    }
+                },
+                onApplySplit = { onRequestApplySplit(split) },
+                onStartDay = onStartDay
             )
         }
     }
 }
 
 @Composable
-private fun GeneratedPlanCard(
-    plan: CoachSuggestedPlan,
-    onStart: () -> Unit,
-    onSave: () -> Unit,
+private fun MultiDaySplitCard(
+    split: CoachWorkoutSplit,
+    userPlansCount: Int,
+    onAdaptToUserDays: () -> Unit,
+    onApplySplit: () -> Unit,
+    onStartDay: (CoachSuggestedPlan) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var selectedDayIndex by rememberSaveable(split.splitName, split.days.size) { mutableIntStateOf(0) }
+    val safeIndex = selectedDayIndex.coerceIn(0, (split.days.size - 1).coerceAtLeast(0))
+    val currentDay = split.days.getOrNull(safeIndex) ?: return
+
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(18.dp),
@@ -356,23 +412,54 @@ private fun GeneratedPlanCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = plan.planName,
+                text = split.splitName,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                text = "${plan.exercises.size} exercícios • ~${plan.exercises.size * 8} min",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+
+            split.comparison?.let { cmp ->
+                val cmpText = buildString {
+                    append("${cmp.targetDaysCount} dias")
+                    if (cmp.userDaysCount > 0) {
+                        append(" vs. seus ${cmp.userDaysCount}")
+                        append(" • ${cmp.commonExercises.size} em comum")
+                    }
+                }
+                Text(
+                    text = cmpText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SecondarySteel
+                )
+            }
+
+            if (split.days.size > 1) {
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    itemsIndexed(split.days, key = { idx, d -> "${d.dayLabel}_$idx" }) { idx, day ->
+                        FilterChip(
+                            selected = idx == safeIndex,
+                            onClick = { selectedDayIndex = idx },
+                            label = { Text(day.dayLabel, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            plan.exercises.forEachIndexed { idx, ex ->
+            Text(
+                text = currentDay.planName,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            currentDay.exercises.forEachIndexed { idx, ex ->
                 if (idx > 0) {
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(vertical = 6.dp)
+                        modifier = Modifier.padding(vertical = 5.dp)
                     )
                 }
                 Row(
@@ -403,20 +490,36 @@ private fun GeneratedPlanCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = onSave,
+                    onClick = onApplySplit,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1.25f)
+                ) {
+                    Text(
+                        text = if (split.days.size > 1) "Aplicar (${split.days.size} dias)" else "Salvar",
+                        maxLines = 1
+                    )
+                }
+                Button(
+                    onClick = { onStartDay(currentDay) },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Salvar")
-                }
-                Button(
-                    onClick = onStart,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1.4f)
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Treinar")
+                    Text(currentDay.dayLabel, maxLines = 1)
+                }
+            }
+
+            if (userPlansCount in 2..6 && userPlansCount != split.days.size) {
+                TextButton(
+                    onClick = onAdaptToUserDays,
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text(
+                        text = "Adaptar para meus $userPlansCount dias",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = SecondarySteel
+                    )
                 }
             }
         }
@@ -439,7 +542,7 @@ private fun CoachSettingsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Opcional: conecte uma chave gratuita do OpenRouter para pedidos livres além dos 100 atletas já incluídos.",
+                    text = "Opcional: conecte uma chave gratuita do OpenRouter para conversa livre com busca na internet além das 100 carteiras já incluídas.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -454,7 +557,7 @@ private fun CoachSettingsDialog(
                 OutlinedTextField(
                     value = modelId,
                     onValueChange = { modelId = it },
-                    label = { Text("Provedor / endpoint") },
+                    label = { Text("Modelo remoto") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

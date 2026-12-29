@@ -64,6 +64,9 @@ interface WorkoutDao {
     @Delete
     suspend fun deletePlan(plan: WorkoutPlanEntity)
 
+    @Query("DELETE FROM workout_plans")
+    suspend fun deleteAllPlans()
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertExercise(exercise: ExerciseTemplateEntity): Long
 

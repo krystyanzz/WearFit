@@ -168,6 +168,10 @@ class WorkoutRepository(
         dao.deletePlan(plan)
     }
 
+    suspend fun deleteAllPlans() {
+        dao.deleteAllPlans()
+    }
+
     suspend fun addExercise(
         planId: Long,
         catalogExerciseId: String?,

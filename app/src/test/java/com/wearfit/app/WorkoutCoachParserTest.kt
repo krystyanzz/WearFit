@@ -4,43 +4,58 @@ import com.wearfit.app.data.ai.WorkoutCoachParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkoutCoachParserTest {
 
-    @Test fun parsesJsonWrappedInMarkdownFence() {
+    @Test fun parsesMultiDaySplitJsonWrappedInMarkdownFence() {
         val raw = """
             ```json
             {
-              "reply": "Treino da Virgínia pronto.",
-              "planName": "Virgínia Glúteos",
-              "description": "Foco em glúteos",
-              "exercises": [
-                {"name": "Elevação Pélvica", "muscleGroup": "Glúteos", "sets": 4, "reps": "10-12", "restSeconds": 90},
-                {"name": "Stiff", "muscleGroup": "Posteriores", "sets": 99, "reps": "10", "restSeconds": 5}
+              "reply": "Gostei! A rotina do CR7 tem 5 dias e vocês já têm 2 exercícios em comum.",
+              "splitName": "Carteira Cristiano Ronaldo (5 dias)",
+              "personaName": "Cristiano Ronaldo",
+              "summary": "Força, explosão e core em máquinas",
+              "days": [
+                {
+                  "dayLabel": "Dia 1",
+                  "planName": "CR7 — Dia 1: Inferiores",
+                  "description": "Explosão",
+                  "exercises": [
+                    {"name": "Leg Press", "muscleGroup": "Quadríceps", "sets": 4, "reps": "10-12", "restSeconds": 90},
+                    {"name": "Cadeira Extensora", "muscleGroup": "Quadríceps", "sets": 99, "reps": "12", "restSeconds": 5}
+                  ]
+                },
+                {
+                  "dayLabel": "Dia 2",
+                  "planName": "CR7 — Dia 2: Push",
+                  "description": "Peito e ombros",
+                  "exercises": [
+                    {"name": "Supino Máquina Sentado", "muscleGroup": "Peito", "sets": 4, "reps": "8-10", "restSeconds": 90}
+                  ]
+                }
               ]
             }
             ```
         """.trimIndent()
 
         val parsed = requireNotNull(WorkoutCoachParser.parseAiJson(raw))
-        val plan = requireNotNull(parsed.plan)
-        assertEquals("Treino da Virgínia pronto.", parsed.reply)
-        assertEquals("Virgínia Glúteos", plan.planName)
-        assertEquals(2, plan.exercises.size)
-        assertEquals(15, plan.exercises[1].sets)
-        assertEquals(15, plan.exercises[1].restSeconds)
+        val split = requireNotNull(parsed.split)
+        assertEquals("Carteira Cristiano Ronaldo (5 dias)", split.splitName)
+        assertEquals(2, split.days.size)
+        assertEquals(15, split.days[0].exercises[1].sets)
+        assertEquals(15, split.days[0].exercises[1].restSeconds)
     }
 
-    @Test fun matchesCuratedCelebrityPresetsAccentInsensitively() {
-        val virginia = WorkoutCoachParser.matchCuratedPreset("Quero copiar o treino da Virgínia")
-        assertNotNull(virginia?.plan)
-        assertTrue(requireNotNull(virginia?.plan).exercises.size >= 5)
+    @Test fun detectsRequestedDaysCountInPortuguesePrompts() {
+        assertEquals(4, WorkoutCoachParser.detectRequestedDaysCount("adapta para 4 dias"))
+        assertEquals(3, WorkoutCoachParser.detectRequestedDaysCount("só consigo treinar 3x na semana"))
+        assertNull(WorkoutCoachParser.detectRequestedDaysCount("quero treinar igual a Gracyanne"))
+    }
 
-        val cbum = WorkoutCoachParser.matchCuratedPreset("monta o treino do CBum")
-        assertNotNull(cbum?.plan)
-
-        assertNull(WorkoutCoachParser.matchCuratedPreset("oi tudo bem"))
+    @Test fun triggersExplicitWebSearchOnlyWhenUserInsists() {
+        assertEquals(true, WorkoutCoachParser.userExplicitlyAskedWebSearch("pesquisa o treino verdadeiro do Fulano"))
+        assertEquals(true, WorkoutCoachParser.userExplicitlyAskedWebSearch("busca na internet o treino dele"))
+        assertEquals(false, WorkoutCoachParser.userExplicitlyAskedWebSearch("quero treinar igual o Cristiano Ronaldo"))
     }
 }

@@ -1,7 +1,7 @@
 package com.wearfit.app.data.ai
 
-import androidx.compose.runtime.Immutable
 import com.wearfit.app.data.catalog.ExerciseCatalogFormatter
+import com.wearfit.app.data.local.WorkoutPlanWithExercises
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,67 +12,87 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 
-@Immutable
-data class CoachSuggestedExercise(
-    val name: String,
-    val muscleGroup: String,
-    val sets: Int = 3,
-    val reps: String = "8-12",
-    val restSeconds: Int = 90
-)
-
-@Immutable
-data class CoachSuggestedPlan(
-    val planName: String,
-    val description: String = "",
-    val exercises: List<CoachSuggestedExercise>
-)
-
-@Immutable
-data class CoachResponse(
-    val reply: String,
-    val plan: CoachSuggestedPlan? = null,
-    val usedRemoteAi: Boolean = false
-)
-
 object WorkoutCoachParser {
 
     fun parseAiJson(rawContent: String): CoachResponse? {
         val cleaned = extractJsonObject(rawContent) ?: return null
         return try {
             val root = JSONObject(cleaned)
-            val reply = root.optString("reply", "").trim().ifEmpty { "Treino pronto." }
-            val exercisesArr = root.optJSONArray("exercises")
-            val exercises = buildList {
-                if (exercisesArr != null) {
-                    for (i in 0 until exercisesArr.length()) {
-                        val item = exercisesArr.optJSONObject(i) ?: continue
-                        val name = item.optString("name", "").trim()
-                        if (name.isEmpty()) continue
-                        add(
-                            CoachSuggestedExercise(
-                                name = name,
-                                muscleGroup = item.optString("muscleGroup", "").trim(),
-                                sets = item.optInt("sets", 3).coerceIn(1, 15),
-                                reps = item.optString("reps", "8-12").trim().ifEmpty { "8-12" },
-                                restSeconds = item.optInt("restSeconds", 90).coerceIn(15, 600)
-                            )
+            val reply = root.optString("reply", "").trim().ifEmpty { "Pronto! Montei a carteira abaixo." }
+
+            val daysArr = root.optJSONArray("days")
+            val parsedDays = mutableListOf<CoachSuggestedPlan>()
+
+            if (daysArr != null && daysArr.length() > 0) {
+                for (d in 0 until daysArr.length()) {
+                    val dayObj = daysArr.optJSONObject(d) ?: continue
+                    val exercises = parseExercisesArray(dayObj.optJSONArray("exercises"))
+                    if (exercises.isEmpty()) continue
+                    parsedDays.add(
+                        CoachSuggestedPlan(
+                            dayLabel = dayObj.optString("dayLabel", "Dia ${d + 1}").trim().ifEmpty { "Dia ${d + 1}" },
+                            planName = dayObj.optString("planName", "Treino Dia ${d + 1}").trim(),
+                            description = dayObj.optString("description", "").trim(),
+                            exercises = exercises
                         )
-                    }
+                    )
+                }
+            } else {
+                // Backward-compatible single-day format if the model returns top-level exercises
+                val singleExercises = parseExercisesArray(root.optJSONArray("exercises"))
+                val singleName = root.optString("planName", "").trim()
+                if (singleExercises.isNotEmpty() && singleName.isNotEmpty()) {
+                    parsedDays.add(
+                        CoachSuggestedPlan(
+                            dayLabel = "Dia 1",
+                            planName = singleName,
+                            description = root.optString("description", "").trim(),
+                            exercises = singleExercises
+                        )
+                    )
                 }
             }
-            val planName = root.optString("planName", "").trim()
-            val plan = if (exercises.isNotEmpty() && planName.isNotEmpty()) {
-                CoachSuggestedPlan(
-                    planName = planName,
-                    description = root.optString("description", "").trim(),
-                    exercises = exercises
+
+            val split = if (parsedDays.isNotEmpty()) {
+                val splitName = root.optString("splitName", "").trim()
+                    .ifEmpty { root.optString("planName", "").trim() }
+                    .ifEmpty { "Carteira (${parsedDays.size} dias)" }
+                CoachWorkoutSplit(
+                    splitName = splitName,
+                    personaName = root.optString("personaName", "").trim().ifEmpty { null },
+                    summary = root.optString("summary", "").trim(),
+                    days = parsedDays
                 )
             } else null
 
-            CoachResponse(reply = reply, plan = plan, usedRemoteAi = true)
+            CoachResponse(
+                reply = reply,
+                split = split,
+                usedRemoteAi = true,
+                needsWebSearch = root.optBoolean("needsWebSearch", false)
+            )
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun parseExercisesArray(arr: JSONArray?): List<CoachSuggestedExercise> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val name = item.optString("name", "").trim()
+                if (name.isEmpty()) continue
+                add(
+                    CoachSuggestedExercise(
+                        name = name,
+                        muscleGroup = item.optString("muscleGroup", "").trim(),
+                        sets = item.optInt("sets", 3).coerceIn(1, 15),
+                        reps = item.optString("reps", "8-12").trim().ifEmpty { "8-12" },
+                        restSeconds = item.optInt("restSeconds", 90).coerceIn(15, 600)
+                    )
+                )
+            }
         }
     }
 
@@ -88,117 +108,20 @@ object WorkoutCoachParser {
         return trimmed.substring(start, end + 1)
     }
 
-    fun matchCuratedPreset(prompt: String): CoachResponse? {
+    fun detectRequestedDaysCount(prompt: String): Int? {
         val norm = ExerciseCatalogFormatter.normalizeForSearch(prompt)
-        return when {
-            norm.contains("virginia") -> CoachResponse(
-                reply = "Treino estilo Virgínia — foco em glúteos e posteriores.",
-                plan = CoachSuggestedPlan(
-                    planName = "Treino Virgínia — Glúteos",
-                    description = "Inferiores e glúteos",
-                    exercises = listOf(
-                        CoachSuggestedExercise("Elevação Pélvica com Barra", "Glúteos", 4, "10-12", 90),
-                        CoachSuggestedExercise("Agachamento Sumô com Halter", "Quadríceps", 4, "10-12", 90),
-                        CoachSuggestedExercise("Stiff com Barra", "Posteriores", 4, "10-12", 90),
-                        CoachSuggestedExercise("Agachamento Búlgaro", "Glúteos", 3, "10-12", 75),
-                        CoachSuggestedExercise("Cadeira Abdutora", "Abdutores", 4, "15", 60),
-                        CoachSuggestedExercise("Extensão de Pernas", "Quadríceps", 3, "12-15", 60)
-                    )
-                )
-            )
+        val match = Regex("(\\d)\\s*(dias?|x|vezes)").find(norm) ?: return null
+        return match.groupValues[1].toIntOrNull()?.takeIf { it in 2..6 }
+    }
 
-            norm.contains("cbum") || norm.contains("bumstead") -> CoachResponse(
-                reply = "Treino clássico estilo CBum — dorsais e peito pesado.",
-                plan = CoachSuggestedPlan(
-                    planName = "Treino CBum — Upper Classic",
-                    description = "Força e simetria",
-                    exercises = listOf(
-                        CoachSuggestedExercise("Supino Inclinado com Halteres", "Peito", 4, "8-10", 120),
-                        CoachSuggestedExercise("Pulldown com Pegada Larga", "Dorsais", 4, "8-12", 90),
-                        CoachSuggestedExercise("Remada Curvada com Barra", "Costas", 4, "8-10", 120),
-                        CoachSuggestedExercise("Crucifixo com Halteres", "Peito", 3, "10-12", 75),
-                        CoachSuggestedExercise("Elevação Lateral com Halteres", "Ombros", 4, "12-15", 60),
-                        CoachSuggestedExercise("Rosca Direta com Barra", "Bíceps", 3, "10-12", 60)
-                    )
-                )
-            )
-
-            norm.contains("gracyanne") -> CoachResponse(
-                reply = "Treino intenso de pernas estilo Gracyanne.",
-                plan = CoachSuggestedPlan(
-                    planName = "Treino Gracyanne — Pernas",
-                    description = "Alto volume de inferiores",
-                    exercises = listOf(
-                        CoachSuggestedExercise("Agachamento Livre com Barra", "Quadríceps", 4, "8-10", 120),
-                        CoachSuggestedExercise("Leg Press", "Quadríceps", 4, "12-15", 90),
-                        CoachSuggestedExercise("Elevação Pélvica com Barra", "Glúteos", 4, "12", 90),
-                        CoachSuggestedExercise("Mesa Flexora", "Posteriores", 4, "12", 75),
-                        CoachSuggestedExercise("Extensão de Pernas", "Quadríceps", 4, "15", 60)
-                    )
-                )
-            )
-
-            norm.contains("rapido") || norm.contains("30 min") || norm.contains("35 min") -> CoachResponse(
-                reply = "Full body direto ao ponto para 30–35 min.",
-                plan = CoachSuggestedPlan(
-                    planName = "Express 30 min",
-                    description = "Compostos eficientes",
-                    exercises = listOf(
-                        CoachSuggestedExercise("Agachamento Livre com Barra", "Quadríceps", 3, "8-10", 90),
-                        CoachSuggestedExercise("Supino Reto com Barra - Pegada Média", "Peito", 3, "8-10", 75),
-                        CoachSuggestedExercise("Remada Sentada no Pulley", "Costas", 3, "10-12", 75),
-                        CoachSuggestedExercise("Desenvolvimento de Ombros com Halteres", "Ombros", 3, "10-12", 60)
-                    )
-                )
-            )
-
-            norm.contains("gluteo") || norm.contains("posterior") -> CoachResponse(
-                reply = "Ficha focada em glúteo e posterior pronta.",
-                plan = CoachSuggestedPlan(
-                    planName = "Glúteo & Posterior",
-                    description = "Cadeia posterior",
-                    exercises = listOf(
-                        CoachSuggestedExercise("Elevação Pélvica com Barra", "Glúteos", 4, "8-12", 90),
-                        CoachSuggestedExercise("Stiff com Barra", "Posteriores", 4, "8-10", 90),
-                        CoachSuggestedExercise("Agachamento Búlgaro", "Glúteos", 3, "10-12", 75),
-                        CoachSuggestedExercise("Mesa Flexora", "Posteriores", 3, "12", 60),
-                        CoachSuggestedExercise("Cadeira Abdutora", "Abdutores", 3, "15", 60)
-                    )
-                )
-            )
-
-            norm.contains("peito") && norm.contains("triceps") -> CoachResponse(
-                reply = "Treino de Peito & Tríceps montado.",
-                plan = CoachSuggestedPlan(
-                    planName = "Peito & Tríceps",
-                    description = "Empurrar",
-                    exercises = listOf(
-                        CoachSuggestedExercise("Supino Reto com Barra - Pegada Média", "Peito", 4, "8-10", 90),
-                        CoachSuggestedExercise("Supino Inclinado com Barra - Pegada Média", "Peito", 3, "10-12", 90),
-                        CoachSuggestedExercise("Crucifixo com Halteres", "Peito", 3, "12", 60),
-                        CoachSuggestedExercise("Tríceps Pulley com Corda", "Tríceps", 3, "10-12", 60),
-                        CoachSuggestedExercise("Tríceps Francês na Polia Deitado", "Tríceps", 3, "10-12", 60)
-                    )
-                )
-            )
-
-            norm.contains("costas") && norm.contains("biceps") -> CoachResponse(
-                reply = "Treino de Costas & Bíceps montado.",
-                plan = CoachSuggestedPlan(
-                    planName = "Costas & Bíceps",
-                    description = "Puxar",
-                    exercises = listOf(
-                        CoachSuggestedExercise("Pulldown com Pegada Larga", "Dorsais", 4, "8-12", 90),
-                        CoachSuggestedExercise("Remada Curvada com Barra", "Costas", 4, "8-10", 90),
-                        CoachSuggestedExercise("Remada Sentada no Pulley", "Costas", 3, "10-12", 75),
-                        CoachSuggestedExercise("Rosca Direta com Barra", "Bíceps", 3, "10-12", 60),
-                        CoachSuggestedExercise("Rosca Martelo", "Bíceps", 3, "10-12", 60)
-                    )
-                )
-            )
-
-            else -> null
-        }
+    fun userExplicitlyAskedWebSearch(prompt: String): Boolean {
+        val norm = ExerciseCatalogFormatter.normalizeForSearch(prompt)
+        return norm.contains("pesquis") ||
+            norm.contains("busca na internet") ||
+            norm.contains("buscar na internet") ||
+            norm.contains("procura na internet") ||
+            norm.contains("treino real") ||
+            norm.contains("treino verdadeiro")
     }
 
     fun detectPrimaryMuscleFilter(prompt: String): String? {
@@ -221,79 +144,190 @@ object WorkoutCoachParser {
 
 class WorkoutCoachService {
 
-    suspend fun requestWorkout(
+    suspend fun requestConversationTurn(
         prompt: String,
+        history: List<CoachTurn>,
+        userPlans: List<WorkoutPlanWithExercises>,
+        personas: List<CoachPersona>,
+        lastSuggestedSplit: CoachWorkoutSplit?,
         apiKey: String,
-        modelId: String = DEFAULT_FREE_MODEL,
-        personas: List<CoachPersona> = emptyList()
+        modelId: String = DEFAULT_FREE_MODEL
     ): CoachResponse = withContext(Dispatchers.IO) {
+        val matchedPersona = CoachPersonaCatalog.findMatchingPersona(prompt, personas)
+        val requestedDays = WorkoutCoachParser.detectRequestedDaysCount(prompt)
+
+        // 1) If remote API key is configured, feed Qwen with:
+        //    - full multi-turn conversation history
+        //    - user's current workout split from Room
+        //    - local persona reference (if matched)
+        //    - live web search ONLY when user explicitly insists or Qwen signals needsWebSearch=true!
         val trimmedKey = apiKey.trim()
         if (trimmedKey.isNotEmpty()) {
+            val explicitWeb = matchedPersona == null && WorkoutCoachParser.userExplicitlyAskedWebSearch(prompt)
+            val initialWebSnippets = if (explicitWeb) {
+                WebWorkoutResearcher.fetchWorkoutSnippets(prompt)
+            } else ""
+
+            val userContext = CoachSplitComparator.summarizeUserPlansForPrompt(userPlans)
+            val baseReference = buildReferenceContext(matchedPersona, userPlans, initialWebSnippets)
+
             val modelsToTry = listOf(modelId.ifBlank { DEFAULT_FREE_MODEL }, FALLBACK_FREE_MODEL).distinct()
             for (model in modelsToTry) {
-                val remote = callOpenRouter(prompt, trimmedKey, model)
-                if (remote != null) return@withContext remote
+                var remote = callOpenRouterConversational(
+                    prompt = prompt,
+                    history = history,
+                    userContext = userContext,
+                    referenceContext = baseReference,
+                    apiKey = trimmedKey,
+                    model = model
+                )
+
+                // Second pass with live web grounding ONLY if Qwen explicitly didn't know the workout
+                if (remote != null && remote.needsWebSearch && !explicitWeb && matchedPersona == null) {
+                    val webSnippets = WebWorkoutResearcher.fetchWorkoutSnippets(prompt)
+                    if (webSnippets.isNotBlank()) {
+                        val enrichedRef = buildReferenceContext(null, userPlans, webSnippets)
+                        remote = callOpenRouterConversational(
+                            prompt = prompt,
+                            history = history,
+                            userContext = userContext,
+                            referenceContext = enrichedRef,
+                            apiKey = trimmedKey,
+                            model = model
+                        ) ?: remote
+                    }
+                }
+
+                if (remote != null) {
+                    val enrichedSplit = remote.split?.let { s ->
+                        val cmp = CoachSplitComparator.compare(userPlans, s)
+                        s.copy(comparison = cmp)
+                    }
+                    return@withContext remote.copy(split = enrichedSplit)
+                }
             }
         }
 
-        // Instant lookup across the 100 BR + International athlete/influencer library
-        CoachPersonaCatalog.findMatchingPersona(prompt, personas)?.let { persona ->
+        // 2) Conversational local fallback (always works offline/without API key):
+        //    a) Matched one of the 100 influencers -> compare with user's current split & converse!
+        if (matchedPersona != null) {
+            var split = matchedPersona.toWorkoutSplit()
+            if (requestedDays != null && requestedDays != split.days.size) {
+                split = CoachSplitComparator.adaptSplitToDays(split, requestedDays)
+            }
+            val comparison = CoachSplitComparator.compare(userPlans, split)
+            val reply = CoachSplitComparator.buildConversationalReply(
+                personaName = matchedPersona.name,
+                tagline = matchedPersona.tagline,
+                comparison = comparison
+            )
             return@withContext CoachResponse(
-                reply = persona.reply,
-                plan = CoachSuggestedPlan(
-                    planName = persona.planName,
-                    description = persona.tagline,
-                    exercises = persona.exercises
-                ),
+                reply = reply,
+                split = split.copy(comparison = comparison),
                 usedRemoteAi = false
             )
         }
 
-        // Curated general splits fallback
-        WorkoutCoachParser.matchCuratedPreset(prompt)
-            ?: CoachResponse(
-                reply = "Me diga um nome (ex.: Ramon Dino, CBum, Vivi Winkler) ou um grupo muscular.",
-                plan = null,
+        //    b) Follow-up adaptation on the previous split in conversation (e.g., "adapta para 3 dias")
+        if (lastSuggestedSplit != null && requestedDays != null) {
+            val adapted = CoachSplitComparator.adaptSplitToDays(lastSuggestedSplit, requestedDays)
+            val comparison = CoachSplitComparator.compare(userPlans, adapted)
+            val who = adapted.personaName ?: "sua carteira"
+            val reply = "Pronto! Adaptei a carteira de $who para $requestedDays dias mantendo o foco em máquinas e polias. Quer aplicar essa versão ou trocar algum exercício?"
+            return@withContext CoachResponse(
+                reply = reply,
+                split = adapted.copy(comparison = comparison),
                 usedRemoteAi = false
             )
+        }
+
+        //    c) Conversational greeting or general question about user's current split
+        val norm = ExerciseCatalogFormatter.normalizeForSearch(prompt)
+        if (norm.contains("meu treino") || norm.contains("minha ficha") || norm.contains("compar")) {
+            val reply = if (userPlans.isEmpty()) {
+                "Você ainda não tem fichas cadastradas. Me diga um atleta ou objetivo (ex.: Gracyanne, Cristiano Ronaldo, CBum ou hipertrofia 4 dias) que eu monto sua carteira completa."
+            } else {
+                "Hoje sua carteira tem ${userPlans.size} dias (${userPlans.joinToString(", ") { it.plan.name }}). Me diga com quem você quer comparar ou quantos dias por semana quer treinar!"
+            }
+            return@withContext CoachResponse(reply = reply, split = null, usedRemoteAi = false)
+        }
+
+        CoachResponse(
+            reply = "Me diga quem você quer usar como referência (ex.: Gracyanne, Cristiano Ronaldo, Ramon Dino, CBum) ou quantos dias por semana quer treinar, que eu comparo com a sua carteira atual e monto tudo focado em máquinas.",
+            split = null,
+            usedRemoteAi = false
+        )
     }
 
-    private fun callOpenRouter(prompt: String, apiKey: String, model: String): CoachResponse? {
+    private fun buildReferenceContext(
+        persona: CoachPersona?,
+        userPlans: List<WorkoutPlanWithExercises>,
+        webSnippets: String
+    ): String = buildString {
+        if (persona != null) {
+            val split = persona.toWorkoutSplit()
+            val cmp = CoachSplitComparator.compare(userPlans, split)
+            appendLine("Referência conhecida no WearFit (${persona.name}, ${persona.daysPerWeek} dias, foco: ${persona.tagline}):")
+            appendLine("- Comparação automática: usuário tem ${cmp.userDaysCount} dias vs ${cmp.targetDaysCount} dias; ${cmp.commonExercises.size} exercícios em comum (${cmp.commonExercises.joinToString(", ")}).")
+            persona.days.forEach { d ->
+                appendLine("- ${d.dayLabel} (${d.planName}): ${d.exercises.joinToString(", ") { it.name }}")
+            }
+        }
+        if (webSnippets.isNotBlank()) {
+            appendLine("Resultados buscados na internet sobre o treino real:")
+            appendLine(webSnippets)
+        }
+    }.trim()
+
+    private fun callOpenRouterConversational(
+        prompt: String,
+        history: List<CoachTurn>,
+        userContext: String,
+        referenceContext: String,
+        apiKey: String,
+        model: String
+    ): CoachResponse? {
         var connection: HttpURLConnection? = null
         return try {
             val url = URL(OPENROUTER_ENDPOINT)
             connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
-                readTimeout = 35_000
+                readTimeout = 45_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 setRequestProperty("Authorization", "Bearer $apiKey")
-                setRequestProperty("HTTP-Referer", "https://github.com/wearfit-app")
+                setRequestProperty("HTTP-Referer", "https://github.com/krystyanzz/WearFit")
                 setRequestProperty("X-Title", "WearFit Coach")
+            }
+
+            val fullSystem = buildString {
+                appendLine(SYSTEM_PROMPT)
+                appendLine()
+                appendLine(userContext)
+                if (referenceContext.isNotBlank()) {
+                    appendLine()
+                    appendLine(referenceContext)
+                }
+            }
+
+            val messages = JSONArray().apply {
+                put(JSONObject().put("role", "system").put("content", fullSystem))
+                history.takeLast(8).forEach { turn ->
+                    put(
+                        JSONObject()
+                            .put("role", if (turn.isUser) "user" else "assistant")
+                            .put("content", turn.text)
+                    )
+                }
+                put(JSONObject().put("role", "user").put("content", prompt))
             }
 
             val payload = JSONObject().apply {
                 put("model", model)
-                put("temperature", 0.4)
-                put("max_tokens", 700)
-                put(
-                    "messages",
-                    JSONArray().apply {
-                        put(
-                            JSONObject().apply {
-                                put("role", "system")
-                                put("content", SYSTEM_PROMPT)
-                            }
-                        )
-                        put(
-                            JSONObject().apply {
-                                put("role", "user")
-                                put("content", prompt)
-                            }
-                        )
-                    }
-                )
+                put("temperature", 0.5)
+                put("max_tokens", 1600)
+                put("messages", messages)
             }
 
             connection.outputStream.use { os ->
@@ -312,7 +346,11 @@ class WorkoutCoachService {
                 ?.optString("content", "")
                 .orEmpty()
 
+            // If model answered with plain conversational text (no JSON), still show it gracefully
             WorkoutCoachParser.parseAiJson(content)
+                ?: content.trim().takeIf { it.isNotEmpty() }?.let {
+                    CoachResponse(reply = it, split = null, usedRemoteAi = true)
+                }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -328,17 +366,30 @@ class WorkoutCoachService {
         const val FALLBACK_FREE_MODEL = "openrouter/free"
 
         private val SYSTEM_PROMPT = """
-            Você é um treinador de musculação direto ao ponto no app WearFit.
-            Responda APENAS com um objeto JSON válido (sem markdown extra), em português do Brasil:
+            Você é o Coach pessoal de musculação do app WearFit — humano, acolhedor, natural e experiente (converse como um personal trainer de verdade em PT-BR).
+            Regras obrigatórias:
+            1. Quando o usuário citar um atleta ou influenciador (ex.: Gracyanne, Cristiano Ronaldo, CBum, Virgínia), CONVERSE de verdade: compare a carteira real dele(a) (quantos dias tem, foco muscular) com a carteira atual do usuário (quantos dias tem e quais exercícios já têm em comum), e pergunte se ele quer aplicar a carteira completa ou adaptar para os dias que ele treina.
+            2. Monte SEMPRE uma carteira completa multi-dia (3 a 6 dias) priorizando MÁQUINAS e POLIAS reais de academia (Leg Press, Hack 45°, Cadeira Extensora, Mesa/Cadeira Flexora, Supino Máquina, Crossover, Pulldown, Remada Máquina/Pulley, Rosca Scott Máquina, Tríceps Pulley, Cadeira Abdutora, Glúteo Coice na Polia, Máquina de Abdominal), mantendo pesos livres só quando fizer sentido.
+            3. Se o usuário só estiver tirando uma dúvida ou conversando sem pedir nova ficha ainda, deixe "days": [].
+            4. Se você NÃO souber o treino real de uma pessoa específica citada e ainda não houver resultados da internet no contexto, responda com "needsWebSearch": true (o app buscará na web automaticamente). Caso contrário, "needsWebSearch": false.
+            5. Responda APENAS com JSON válido (sem texto fora do JSON):
             {
-              "reply": "frase curta (máx. 14 palavras)",
-              "planName": "nome curto da ficha",
-              "description": "2 a 4 palavras",
-              "exercises": [
-                {"name": "Nome do exercício em PT-BR", "muscleGroup": "Peito|Costas|Dorsais|Quadríceps|Glúteos|Posteriores|Ombros|Bíceps|Tríceps|Abdominais|Panturrilhas", "sets": 4, "reps": "8-12", "restSeconds": 90}
+              "reply": "resposta conversacional natural em português comparando com a carteira atual do usuário",
+              "needsWebSearch": false,
+              "splitName": "Carteira Nome (5 dias)",
+              "personaName": "Nome do atleta (ou vazio)",
+              "summary": "resumo curto de 1 linha",
+              "days": [
+                {
+                  "dayLabel": "Dia 1",
+                  "planName": "Nome — Dia 1: Foco",
+                  "description": "2 a 4 palavras",
+                  "exercises": [
+                    {"name": "Nome do exercício em PT-BR", "muscleGroup": "Peito|Costas|Dorsais|Quadríceps|Glúteos|Posteriores|Ombros|Bíceps|Tríceps|Abdominais|Panturrilhas|Abdutores", "sets": 4, "reps": "8-12", "restSeconds": 90}
+                  ]
+                }
               ]
             }
-            Monte de 4 a 7 exercícios reais e coerentes com o pedido (ex.: treino de celebridade, atleta, objetivo ou tempo).
         """.trimIndent()
     }
 }
