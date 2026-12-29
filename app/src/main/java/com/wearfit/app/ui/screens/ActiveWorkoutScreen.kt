@@ -118,6 +118,8 @@ private val weightStepOptions = listOf(1.0, 2.5, 5.0)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActiveWorkoutScreen(
+    liveBpm: Int?,
+    onFocusChanged: (Int) -> Unit,
     workout: ActiveWorkoutUi,
     restTimer: RestTimerState,
     weightStepKg: Double,
@@ -165,6 +167,9 @@ fun ActiveWorkoutScreen(
         mutableStateOf<Int?>(null)
     }
     val focused = workout.exercises.getOrNull(safeFocusedIndex)
+    LaunchedEffect(safeFocusedIndex, viewMode) {
+        onFocusChanged(if (viewMode == WorkoutViewMode.FOCUS) safeFocusedIndex else 0)
+    }
     val focusComplete = focused != null && focused.sets.isNotEmpty() && focused.sets.all { it.completed }
     val latestExercises by androidx.compose.runtime.rememberUpdatedState(workout.exercises)
     LaunchedEffect(pendingAdvance, focusComplete, focused?.exerciseName, viewMode, safeFocusedIndex) {
@@ -241,7 +246,8 @@ fun ActiveWorkoutScreen(
                             style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum")
                         )
                         Text(
-                            text = "${workout.planName} • $completedSets/$totalSets",
+                            text = (liveBpm?.let { "$it bpm • " } ?: "") +
+                                "${workout.planName} • $completedSets/$totalSets",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

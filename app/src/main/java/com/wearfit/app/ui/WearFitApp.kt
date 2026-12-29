@@ -126,6 +126,8 @@ fun WearFitApp(viewModel: WearFitViewModel) {
 
     activeWorkout?.let { workout ->
         ActiveWorkoutScreen(
+            liveBpm = viewModel.liveBpm.collectAsStateWithLifecycle().value,
+            onFocusChanged = viewModel::watchExerciseChanged,
             workout = workout,
             restTimer = restTimer,
             weightStepKg = weightStepKg,
@@ -220,6 +222,8 @@ fun WearFitApp(viewModel: WearFitViewModel) {
                     state = coachState,
                     userPlansCount = plans.size,
                     onClearProfile = viewModel::clearUserTrainingProfile,
+                    onClearChat = viewModel::clearCoachChat,
+                    onFinishReveal = viewModel::finishCoachReveal,
                     onSendPrompt = viewModel::sendCoachPrompt,
                     onRotateSuggestions = viewModel::rotateCoachSuggestions,
                     onApplySplit = viewModel::applyCoachSplit,

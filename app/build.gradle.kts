@@ -5,6 +5,7 @@ plugins {
 }
 
 android {
+    sourceSets["main"].kotlin.directories.add("../shared/src/main/java")
     namespace = "com.wearfit.app"
     compileSdk = 36
 
@@ -55,6 +56,8 @@ ksp {
 }
 
 dependencies {
+    implementation(libs.play.wearable)
+    implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

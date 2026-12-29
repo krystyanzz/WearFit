@@ -39,6 +39,15 @@ import com.wearfit.app.ui.components.WorkoutSummaryUi
 import com.wearfit.app.ui.screens.CoachChatMessage
 import com.wearfit.app.ui.screens.CoachUiState
 import kotlinx.coroutines.Job
+import com.wearfit.app.data.wear.WearActionListenerService
+import com.wearfit.app.data.wear.WearSyncManager
+import com.wearfit.app.data.wear.nextSet
+import com.wearfit.app.data.wear.watchState
+import com.wearfit.protocol.Action
+import com.wearfit.protocol.WatchAction
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -135,6 +144,7 @@ class WearFitViewModel(
 
     private val coachService = WorkoutCoachService()
     private var nextCoachMessageId = 1L
+    private var coachJob: Job? = null
     private var allPersonas: List<CoachPersona> = emptyList()
 
     private val _coachState = MutableStateFlow(
@@ -177,7 +187,47 @@ class WearFitViewModel(
         viewModelScope.launch { repository.loadDefaultStarterPlans() }
     }
 
+    private val watchFocus = MutableStateFlow(0)
+    private val _liveBpm = MutableStateFlow<Int?>(null)
+    val liveBpm = _liveBpm.asStateFlow()
+    private var bpmExpiry: Job? = null
+
+    fun watchExerciseChanged(index: Int) {
+        watchFocus.value = index
+    }
+
+    private fun onWatchAction(message: WatchAction) {
+        val workout = activeWorkout.value?.takeUnless { it.isFinishing } ?: return
+        val focus = watchFocus.value
+        if (message.setId != workout.watchState(restTimer.value.endTimeMillis, focus).setId) return
+        when (message.action) {
+            Action.LIVE_BPM -> {
+                _liveBpm.value = message.bpm
+                bpmExpiry?.cancel()
+                bpmExpiry = viewModelScope.launch {
+                    delay(15_000)
+                    _liveBpm.value = null
+                }
+            }
+            Action.SKIP_REST -> stopRestTimer()
+            Action.ADD_REST_30S -> adjustRestTimer(30)
+            else -> {
+                val (exercise, set) = workout.nextSet(focus) ?: return
+                if (message.action == Action.COMPLETE_SET) {
+                    toggleSetCompleted(exercise, set)
+                } else {
+                    val weight = workout.exercises[exercise].sets[set].weightInput.toDoubleOrNull() ?: 0.0
+                    val delta = if (message.action == Action.ADJUST_WEIGHT_PLUS) 2.5 else -2.5
+                    updateSetWeight(exercise, set, formatWeight((weight + delta).coerceAtLeast(0.0)))
+                }
+            }
+        }
+    }
+
     init {
+        viewModelScope.launch {
+            WearActionListenerService.actions.collect(::onWatchAction)
+        }
         viewModelScope.launch {
             if (repository.plans.first().isEmpty() && !repository.hasSeenOnboardingTutorial()) {
                 replayOnboardingTutorial()
@@ -189,6 +239,12 @@ class WearFitViewModel(
             loadCatalogFilters()
             refreshCatalogResults()
             restoreActiveSessionIfPresent()
+            launch {
+                val sync = WearSyncManager(appContext)
+                combine(activeWorkout, restTimer.map { it.endTimeMillis }.distinctUntilChanged(), watchFocus) {
+                    workout, end, focus -> workout.watchState(end, focus)
+                }.distinctUntilChanged().conflate().collect(sync::push)
+            }
             refreshHealthOverview()
             autoSyncRecentSessions()
         }
@@ -341,6 +397,17 @@ class WearFitViewModel(
         _coachState.update { it.copy(userProfile = merged) }
     }
 
+    fun clearCoachChat() {
+        coachJob?.cancel()
+        _coachState.update { it.copy(messages = emptyList(), isLoading = false, reveal = null) }
+    }
+
+    fun finishCoachReveal(messageId: Long) {
+        if (_coachState.value.reveal?.messageId != messageId) return
+        coachJob?.cancel()
+        _coachState.update { it.copy(reveal = null) }
+    }
+
     fun sendCoachPrompt(rawPrompt: String) {
         val prompt = rawPrompt.trim()
         if (prompt.isEmpty() || _coachState.value.isLoading) return
@@ -353,9 +420,11 @@ class WearFitViewModel(
         val lastSplit = previousMessages.lastOrNull { it.split != null }?.split
 
         val userMsg = CoachChatMessage(id = nextCoachMessageId++, isUser = true, text = prompt)
-        _coachState.update { it.copy(messages = it.messages + userMsg, isLoading = true) }
+        coachJob?.cancel()
+        _coachState.update { it.copy(messages = it.messages + userMsg, isLoading = true, reveal = null) }
 
-        viewModelScope.launch {
+        coachJob = viewModelScope.launch {
+            val startedAt = System.nanoTime()
             val current = _coachState.value
             val currentUserPlans = plans.value
             var response = coachService.requestConversationTurn(
@@ -407,13 +476,20 @@ class WearFitViewModel(
                 }
             }
 
+            val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+            delay(remainingThinkingMs(elapsedMs))
             val coachMsg = CoachChatMessage(
                 id = nextCoachMessageId++,
                 isUser = false,
                 text = response.reply,
                 split = response.split
             )
-            _coachState.update { it.copy(messages = it.messages + coachMsg, isLoading = false) }
+            val reveal = CoachReveal(coachMsg.id)
+            _coachState.update {
+                it.copy(messages = it.messages + coachMsg, isLoading = false, reveal = reveal)
+            }
+            reveal.play(coachMsg.text)
+            _coachState.update { it.copy(reveal = null) }
         }
     }
 

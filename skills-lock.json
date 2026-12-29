@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "antislop-design": {
+      "commit": "3972e178b4d1a1b7c7da0dd35dee5d19250fd7c5",
+      "computedHash": "fc0cd71f17e0ba92cf88a68f7db1301e393423b36404fc71535e25758d2323f9",
+      "skillPath": "SKILL.md",
+      "source": "Vanszs/AntiSlopUI",
+      "sourceType": "github"
+    },
+    "mobile-app-ui-design": {
+      "commit": "0ad61f025fc647417d4b8fb0ca786cb493c5156a",
+      "computedHash": "a7f5257845f24d24195d41dd2be378dc30843e5a50536ad0e96ebd2c65021341",
+      "skillPath": "SKILL.md",
+      "source": "ceorkm/mobile-app-ui-design",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

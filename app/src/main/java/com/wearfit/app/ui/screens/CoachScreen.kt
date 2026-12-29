@@ -1,6 +1,22 @@
 package com.wearfit.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wearfit.app.data.ai.UserTrainingProfile
+import com.wearfit.app.ui.CoachReveal
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -78,6 +94,7 @@ data class CoachChatMessage(
 data class CoachUiState(
     val userProfile: UserTrainingProfile = UserTrainingProfile(),
     val messages: List<CoachChatMessage> = emptyList(),
+    val reveal: CoachReveal? = null,
     val isLoading: Boolean = false,
     val proxyUrl: String = "",
     val deviceId: String = "",
@@ -104,6 +121,8 @@ fun CoachScreen(
     state: CoachUiState,
     userPlansCount: Int,
     onClearProfile: () -> Unit,
+    onClearChat: () -> Unit,
+    onFinishReveal: (Long) -> Unit,
     onSendPrompt: (String) -> Unit,
     onRotateSuggestions: () -> Unit,
     onApplySplit: (CoachWorkoutSplit, replaceExisting: Boolean) -> Unit,
@@ -113,6 +132,7 @@ fun CoachScreen(
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
     var splitPendingApply by remember { mutableStateOf<CoachWorkoutSplit?>(null) }
     var hintIndex by rememberSaveable { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
@@ -125,9 +145,17 @@ fun CoachScreen(
         }
     }
 
-    LaunchedEffect(state.messages.size, state.isLoading) {
-        if (state.messages.isNotEmpty()) {
-            listState.animateScrollToItem(state.messages.lastIndex)
+    LaunchedEffect(state.messages.lastOrNull()?.id, state.isLoading) {
+        if (state.messages.isEmpty()) return@LaunchedEffect
+        val target = if (state.isLoading) state.messages.size else state.messages.lastIndex
+        listState.animateScrollToItem(target)
+        // Follow line breaks and card expansion, without restarting scroll on every token.
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.lastOrNull { it.index == target }?.size
+        }.collect { height ->
+            if (height != null && listState.canScrollForward) {
+                listState.animateScrollToItem(target, scrollOffset = height)
+            }
         }
     }
 
@@ -154,6 +182,11 @@ fun CoachScreen(
         ) {
             Text("Coach", style = MaterialTheme.typography.headlineMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (state.messages.isNotEmpty()) {
+                    IconButton(onClick = { confirmClear = true }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Limpar conversa", tint = SecondarySteel)
+                    }
+                }
                 IconButton(onClick = onRotateSuggestions) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
@@ -239,6 +272,8 @@ fun CoachScreen(
             ) { msg ->
                 CoachMessageBubble(
                     message = msg,
+                    reveal = state.reveal?.takeIf { it.messageId == msg.id },
+                    onFinishReveal = onFinishReveal,
                     userPlansCount = userPlansCount,
                     onQuickReply = onSendPrompt,
                     onRequestApplySplit = { split ->
@@ -361,6 +396,21 @@ fun CoachScreen(
         )
     }
 
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Limpar conversa?") },
+            text = { Text("Seu perfil e seus treinos salvos serão mantidos.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    onClearChat()
+                }) { Text("Limpar") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancelar") } }
+        )
+    }
+
     if (showSettings) {
         CoachSettingsDialog(
             initialProxy = state.proxyUrl,
@@ -378,6 +428,8 @@ fun CoachScreen(
 @Composable
 private fun CoachMessageBubble(
     message: CoachChatMessage,
+    reveal: CoachReveal?,
+    onFinishReveal: (Long) -> Unit,
     userPlansCount: Int,
     onQuickReply: (String) -> Unit,
     onRequestApplySplit: (CoachWorkoutSplit) -> Unit,
@@ -397,31 +449,55 @@ private fun CoachMessageBubble(
             },
             shape = RoundedCornerShape(18.dp)
         ) {
+            val content = if (reveal == null) Modifier else Modifier.clickable(
+                onClickLabel = "Mostrar resposta completa"
+            ) { onFinishReveal(message.id) }
             Text(
-                text = message.text,
+                text = if (reveal == null) androidx.compose.ui.text.AnnotatedString(message.text)
+                    else streamingText(message.text, reveal),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (message.isUser) {
                     MaterialTheme.colorScheme.onPrimary
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                modifier = content.padding(horizontal = 14.dp, vertical = 10.dp)
             )
         }
 
         message.split?.let { split ->
-            MultiDaySplitCard(
-                split = split,
-                userPlansCount = userPlansCount,
-                onAdaptToUserDays = {
-                    if (userPlansCount in 2..6) {
-                        onQuickReply("Adapta essa carteira para $userPlansCount dias")
-                    }
-                },
-                onApplySplit = { onRequestApplySplit(split) },
-                onStartDay = onStartDay
-            )
+            AnimatedVisibility(
+                visible = reveal == null,
+                enter = fadeIn(tween(260)) + expandVertically(tween(260), expandFrom = Alignment.Top)
+            ) {
+                MultiDaySplitCard(
+                    split = split,
+                    userPlansCount = userPlansCount,
+                    onAdaptToUserDays = {
+                        if (userPlansCount in 2..6) {
+                            onQuickReply("Adapta essa carteira para $userPlansCount dias")
+                        }
+                    },
+                    onApplySplit = { onRequestApplySplit(split) },
+                    onStartDay = onStartDay
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun streamingText(text: String, reveal: CoachReveal): androidx.compose.ui.text.AnnotatedString {
+    val end by reveal.visibleEnd.collectAsStateWithLifecycle()
+    val alpha by rememberInfiniteTransition(label = "Cursor").animateFloat(
+        initialValue = 1f,
+        targetValue = 0.2f,
+        animationSpec = infiniteRepeatable(tween(480), RepeatMode.Reverse),
+        label = "Opacidade"
+    )
+    return buildAnnotatedString {
+        append(text, 0, end)
+        withStyle(SpanStyle(color = SportCoral.copy(alpha = alpha))) { append("▍") }
     }
 }
 
