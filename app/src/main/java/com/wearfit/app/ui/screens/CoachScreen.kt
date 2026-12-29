@@ -1,5 +1,6 @@
 package com.wearfit.app.ui.screens
 
+import com.wearfit.app.data.ai.UserTrainingProfile
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -75,6 +76,7 @@ data class CoachChatMessage(
 
 @Immutable
 data class CoachUiState(
+    val userProfile: UserTrainingProfile = UserTrainingProfile(),
     val messages: List<CoachChatMessage> = emptyList(),
     val isLoading: Boolean = false,
     val apiKey: String = "",
@@ -99,6 +101,7 @@ data class CoachUiState(
 fun CoachScreen(
     state: CoachUiState,
     userPlansCount: Int,
+    onClearProfile: () -> Unit,
     onSendPrompt: (String) -> Unit,
     onRotateSuggestions: () -> Unit,
     onApplySplit: (CoachWorkoutSplit, replaceExisting: Boolean) -> Unit,
@@ -162,6 +165,29 @@ fun CoachScreen(
                         contentDescription = "Preferências",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        }
+
+        if (!state.userProfile.isEmpty) {
+            val chips = remember(state.userProfile) { state.userProfile.toDisplayChips() }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(chips, key = { it }, contentType = { "profile" }) { chip ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    ) {
+                        Text(chip, Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                }
+                item(key = "clear", contentType = "action") {
+                    TextButton(onClick = onClearProfile) { Text("Limpar perfil") }
                 }
             }
         }
@@ -538,7 +564,6 @@ private fun CoachSettingsDialog(
     onSave: (String, String) -> Unit
 ) {
     var apiKey by rememberSaveable { mutableStateOf(initialKey) }
-    var modelId by rememberSaveable { mutableStateOf(initialModel) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -546,7 +571,7 @@ private fun CoachSettingsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Opcional: conecte uma chave gratuita do OpenRouter para conversa livre com busca na internet além das 100 carteiras já incluídas.",
+                    text = "Use uma chave para ativar a conversa online e a busca na internet.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -558,17 +583,10 @@ private fun CoachSettingsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = modelId,
-                    onValueChange = { modelId = it },
-                    label = { Text("Modelo remoto") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(apiKey, modelId) }) { Text("Salvar") }
+            Button(onClick = { onSave(apiKey, initialModel) }) { Text("Salvar") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancelar") }

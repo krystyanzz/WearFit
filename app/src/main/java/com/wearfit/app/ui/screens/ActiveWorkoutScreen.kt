@@ -1,5 +1,14 @@
 package com.wearfit.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -150,6 +159,30 @@ fun ActiveWorkoutScreen(
 
     val safeFocusedIndex = if (workout.exercises.isEmpty()) 0
     else focusedIndex.coerceIn(0, workout.exercises.lastIndex)
+
+    val haptic = LocalHapticFeedback.current
+    var pendingAdvance by remember(workout.startedAtMillis, viewMode, safeFocusedIndex) {
+        mutableStateOf<Int?>(null)
+    }
+    val focused = workout.exercises.getOrNull(safeFocusedIndex)
+    val focusComplete = focused != null && focused.sets.isNotEmpty() && focused.sets.all { it.completed }
+    val latestExercises by androidx.compose.runtime.rememberUpdatedState(workout.exercises)
+    LaunchedEffect(pendingAdvance, focusComplete, focused?.exerciseName, viewMode, safeFocusedIndex) {
+        if (pendingAdvance != safeFocusedIndex || !focusComplete || viewMode != WorkoutViewMode.FOCUS) {
+            return@LaunchedEffect
+        }
+        delay(550)
+        if (pendingAdvance != safeFocusedIndex) return@LaunchedEffect
+        val exercises = latestExercises
+        pendingAdvance = null
+        for (offset in 1 until exercises.size) {
+            val next = (safeFocusedIndex + offset) % exercises.size
+            if (exercises[next].sets.any { !it.completed }) {
+                focusedIndex = next
+                break
+            }
+        }
+    }
 
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -318,7 +351,6 @@ fun ActiveWorkoutScreen(
                     }
                 }
             } else if (viewMode == WorkoutViewMode.FOCUS) {
-                val activeEx = workout.exercises[safeFocusedIndex]
 
                 // Focus navigation header (1 / 6)
                 item(key = "focus_nav", contentType = "focus_nav") {
@@ -347,35 +379,85 @@ fun ActiveWorkoutScreen(
                     }
                 }
 
-                // 60fps Articulated Exercise Animation + Mini Muscle Map
-                item(key = "motion_${activeEx.exerciseName}_$safeFocusedIndex", contentType = "motion_player") {
-                    ExerciseMotionPlayer(
-                        exerciseName = activeEx.exerciseName,
-                        muscleGroup = activeEx.muscleGroup,
-                        primaryMuscles = activeEx.primaryMuscles,
-                        secondaryMuscles = activeEx.secondaryMuscles
-                    )
+                if (totalSets > 0 && completedSets == totalSets) {
+                    item(key = "completed", contentType = "completed") {
+                        Surface(
+                            color = SportCoral.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, SportCoral.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Todos os exercícios concluídos",
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Button(
+                                    onClick = ::handleFinishRequest,
+                                    enabled = !workout.isFinishing,
+                                    shape = RoundedCornerShape(99.dp),
+                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                        containerColor = SportCoral
+                                    )
+                                ) { Text("Finalizar", fontWeight = FontWeight.Bold) }
+                            }
+                        }
+                    }
                 }
-
-                // Focused Exercise Sets Card
-                item(key = "focus_card_$safeFocusedIndex", contentType = "exercise_card") {
-                    CleanActiveExerciseCard(
-                        exercise = activeEx,
-                        weightStepKg = weightStepKg,
-                        onUpdateWeight = { s, v -> onUpdateWeight(safeFocusedIndex, s, v) },
-                        onStepWeight = { s, dir -> onStepWeight(safeFocusedIndex, s, dir) },
-                        onUpdateReps = { s, v -> onUpdateReps(safeFocusedIndex, s, v) },
-                        onCycleSetType = { s -> onCycleSetType(safeFocusedIndex, s) },
-                        onToggleSet = { s -> onToggleSetCompleted(safeFocusedIndex, s) },
-                        onAddSet = { onAddSet(safeFocusedIndex) },
-                        onShowHowTo = { howToExercise = activeEx },
-                        onRequestReplace = {
-                            onCatalogResetFilters()
-                            replaceTargetIndex = safeFocusedIndex
-                            pickerMode = ActivePickerMode.REPLACE
+                item(key = "focus", contentType = "focus") {
+                    AnimatedContent(
+                        targetState = safeFocusedIndex,
+                        transitionSpec = {
+                            val direction = if (targetState > initialState) 1 else -1
+                            (slideInHorizontally(tween(220)) { direction * it } + fadeIn(tween(220))) togetherWith
+                                (slideOutHorizontally(tween(220)) { -direction * it } + fadeOut(tween(220)))
                         },
-                        onRemoveExercise = { onRemoveExercise(safeFocusedIndex) }
-                    )
+                        label = "focusedExercise"
+                    ) { index ->
+                        val activeEx = workout.exercises.getOrNull(index) ?: return@AnimatedContent
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ExerciseMotionPlayer(
+                                exerciseName = activeEx.exerciseName,
+                                muscleGroup = activeEx.muscleGroup,
+                                primaryMuscles = activeEx.primaryMuscles,
+                                secondaryMuscles = activeEx.secondaryMuscles
+                            )
+                            CleanActiveExerciseCard(
+                                exercise = activeEx,
+                                weightStepKg = weightStepKg,
+                                onUpdateWeight = { s, v -> onUpdateWeight(index, s, v) },
+                                onStepWeight = { s, dir -> onStepWeight(index, s, dir) },
+                                onUpdateReps = { s, v -> onUpdateReps(index, s, v) },
+                                onCycleSetType = { s -> onCycleSetType(index, s) },
+                                onToggleSet = { setIndex ->
+                                    if (index == safeFocusedIndex) {
+                                        val checking = !activeEx.sets[setIndex].completed
+                                        val last = checking && activeEx.sets.count { !it.completed } == 1
+                                        pendingAdvance = if (last) index else null
+                                        haptic.performHapticFeedback(
+                                            if (last) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove
+                                        )
+                                        onToggleSetCompleted(index, setIndex)
+                                    }
+                                },
+                                onAddSet = { onAddSet(index) },
+                                onShowHowTo = { howToExercise = activeEx },
+                                onRequestReplace = {
+                                    onCatalogResetFilters()
+                                    replaceTargetIndex = index
+                                    pickerMode = ActivePickerMode.REPLACE
+                                },
+                                onRemoveExercise = { onRemoveExercise(index) }
+                            )
+                        }
+                    }
                 }
             } else {
                 itemsIndexed(
@@ -390,7 +472,10 @@ fun ActiveWorkoutScreen(
                         onStepWeight = { s, dir -> onStepWeight(exerciseIndex, s, dir) },
                         onUpdateReps = { s, v -> onUpdateReps(exerciseIndex, s, v) },
                         onCycleSetType = { s -> onCycleSetType(exerciseIndex, s) },
-                        onToggleSet = { s -> onToggleSetCompleted(exerciseIndex, s) },
+                        onToggleSet = { s ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleSetCompleted(exerciseIndex, s)
+                        },
                         onAddSet = { onAddSet(exerciseIndex) },
                         onShowHowTo = {
                             focusedIndex = exerciseIndex

@@ -220,6 +220,7 @@ fun WearFitApp(viewModel: WearFitViewModel) {
                 WearFitTab.COACH -> CoachScreen(
                     state = coachState,
                     userPlansCount = plans.size,
+                    onClearProfile = viewModel::clearUserTrainingProfile,
                     onSendPrompt = viewModel::sendCoachPrompt,
                     onRotateSuggestions = viewModel::rotateCoachSuggestions,
                     onApplySplit = viewModel::applyCoachSplit,

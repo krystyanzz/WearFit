@@ -12,6 +12,19 @@ class MachineMovementMapperTest {
         names.forEach { assertEquals(it, pattern, resolveOrNull(it)) }
     }
 
+    @Test fun pulldown() = checkNames(LAT_PULLDOWN_MACHINE,
+        "Puxada Frontal", "Pulldown com Pegada Larga", "Puxada na Polia")
+
+    @Test fun pecDeck() = checkNames(PEC_DECK_MACHINE,
+        "Voador", "Peck Deck", "Crucifixo na Máquina", "Pec Deck")
+
+    @Test fun legPress() = checkNames(LEG_PRESS_45_MACHINE,
+        "Leg Press", "Leg Press 45", "Leg Press 45°", "Leg Press Horizontal")
+
+    @Test fun pushdown() = checkNames(CABLE_TRICEPS_PUSHDOWN,
+        "Tríceps Pulley", "Tríceps Pulley com Corda", "Tríceps na Polia", "Tríceps Corda",
+        "Tríceps Pulley Máquina", "Tríceps com Barra na Polia Alta")
+
     @Test fun chestPress() = checkNames(CHEST_PRESS_MACHINE,
         "Supino Máquina", "Supino na Máquina", "Supino Vertical Máquina", "Supino Sentado",
         "Supino Inclinado na Máquina de Alavanca")
@@ -63,7 +76,8 @@ class MachineMovementMapperTest {
             "Agachamento Hack com Barra", "Supino no Smith Machine", "Afundo Explosivo no Smith",
             "Rosca Scott com Halteres", "Crucifixo Inverso na Polia", "Crossover Deitado",
             "Remada Alta na Máquina de Alavanca", "Abdominal Infra na Polia",
-            "Flexão de Pernas em Pé", "Leg Press", "Tríceps Pulley Máquina", ""
+            "Flexão de Pernas em Pé", "Barra Fixa", "Crucifixo com Halteres", "Voador Inverso",
+            "Tríceps Francês na Polia", "Tríceps Testa na Polia", "Tríceps Coice na Polia", ""
         ).forEach { assertNull(it, resolveOrNull(it)) }
     }
 }

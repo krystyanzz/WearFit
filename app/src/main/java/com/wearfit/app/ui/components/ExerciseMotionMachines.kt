@@ -18,7 +18,8 @@ enum class MachineMovementPattern {
     CHEST_PRESS_MACHINE, SEATED_ROW_MACHINE, HACK_SQUAT_MACHINE, SMITH_SQUAT,
     LEG_EXTENSION_MACHINE, LYING_LEG_CURL_MACHINE, SEATED_LEG_CURL_MACHINE,
     CABLE_GLUTE_KICKBACK, CABLE_CROSSOVER, SHOULDER_PRESS_MACHINE,
-    PREACHER_CURL_MACHINE, AB_CRUNCH_MACHINE
+    PREACHER_CURL_MACHINE, AB_CRUNCH_MACHINE,
+    LAT_PULLDOWN_MACHINE, PEC_DECK_MACHINE, LEG_PRESS_45_MACHINE, CABLE_TRICEPS_PUSHDOWN
 }
 
 object MachineMovementMapper {
@@ -36,7 +37,9 @@ object MachineMovementMapper {
         fun has(term: String) = " $term " in words
         fun starts(term: String) = name == term || name.startsWith("$term ")
         if (name == "rosca scott") return PREACHER_CURL_MACHINE
-        if (has("barra") || has("halter") || has("halteres") || has("faixas") ||
+        val pushdown = starts("triceps") && !has("frances") && !has("testa") && !has("coice") &&
+            (has("pulley") || has("polia") || has("corda") || has("pushdown"))
+        if ((has("barra") && !pushdown) || has("halter") || has("halteres") || has("faixas") ||
             has("elastico") || has("livre") || gear in freeEquipment) return null
         if (has("smith")) return when (name) {
             "smith", "smith machine", "agachamento smith", "agachamento no smith",
@@ -48,6 +51,13 @@ object MachineMovementMapper {
         val cable = has("polia") || has("pulley") || has("cabo") || has("cabos") ||
             gear.contains("cabo") || gear == "polia"
         return when {
+            pushdown -> CABLE_TRICEPS_PUSHDOWN
+            starts("leg press") -> LEG_PRESS_45_MACHINE
+            !has("fixa") && (starts("pulldown") || starts("puxada frontal") ||
+                (starts("puxada") && (machine || cable))) -> LAT_PULLDOWN_MACHINE
+            !has("inverso") && !has("invertido") && !has("reverso") &&
+                (starts("voador") || starts("peck deck") || starts("pec deck") ||
+                    (starts("crucifixo") && machine && !cable)) -> PEC_DECK_MACHINE
             starts("agachamento hack") || starts("hack") -> HACK_SQUAT_MACHINE
             starts("supino") && (machine || has("sentado")) -> CHEST_PRESS_MACHINE
             starts("remada") && !has("alta") && !has("curvada") && !has("pescoco") &&
@@ -183,6 +193,9 @@ fun DrawScope.drawMachineMovement(pattern: MachineMovementPattern, contractionPr
     }) {
         link(Offset(12f, 167f), Offset(228f, 167f), 6f)
         when (pattern) {
+            LAT_PULLDOWN_MACHINE, PEC_DECK_MACHINE -> frontStation(pattern, t)
+            LEG_PRESS_45_MACHINE -> legPress(t)
+            CABLE_TRICEPS_PUSHDOWN -> pushdown(t)
             HACK_SQUAT_MACHINE, SMITH_SQUAT -> guidedSquat(pattern, t)
             LYING_LEG_CURL_MACHINE -> proneCurl(t)
             CABLE_GLUTE_KICKBACK -> kickback(t)
@@ -387,4 +400,93 @@ private fun DrawScope.crossover(t: Float) {
         link(hand, hand + Offset(5f * s, -6f), 5f, chrome)
         limb(shoulder, elbow, hand, color = if (side == 1) near else far)
     }
+}
+
+// Front projection. Mirror both arms around the seat, with the elbows outside the grips.
+private fun DrawScope.frontStation(pattern: MachineMovementPattern, t: Float) {
+    val pull = pattern == LAT_PULLDOWN_MACHINE
+    val hip = Offset(106f, 119f)
+    val shoulder = hip.copy(y = 77f)
+    val bar = hip.copy(y = 32f + 51f * t)
+    stack(204f, t, Offset(106f, 19f), if (pull) bar else Offset(106f, 28f + t * 15f))
+    link(hip, hip.copy(y = 165f), 8f)
+    pad(Offset(83f, 126f), Offset(129f, 126f))
+    if (!pull) {
+        pad(hip, shoulder.copy(y = 66f), 30f)
+        link(Offset(65f, 28f), Offset(147f, 28f), 6f)
+        link(Offset(106f, 28f), Offset(106f, 28f + t * 15f), 7f, chrome)
+    }
+    body(hip, shoulder, shoulder.copy(y = 55f), pattern)
+    link(Offset(91f, 78f), Offset(121f, 78f), 15f, near)
+    for (side in listOf(-1f, 1f)) {
+        val knee = hip + Offset(side * 18f, 5f)
+        val ankle = knee.copy(y = 159f)
+        limb(hip, knee, ankle, leg = true)
+        link(ankle, ankle + Offset(side * 9f, 2f), 8f, near)
+        val arm = shoulder + Offset(side * 15f, 0f)
+        val grip = if (pull) bar + Offset(side * 52f, 4f) else {
+            val pivot = Offset(106f + side * 41f, 28f)
+            val horizontal = 29f - 62f * t
+            val end = pivot + Offset(side * horizontal, sqrt((56f * 56f - horizontal * horizontal).coerceAtLeast(0f)))
+            link(pivot, end, 6f)
+            wheel(pivot)
+            pad(end, end + Offset(0f, 14f), 7f)
+            end
+        }
+        // The forearm projects toward the viewer as the handles close.
+        val elbow = if (pull) joint(arm, grip, 31f, side) else {
+            val reach = grip - arm
+            val forward = 12f + 37f * t
+            val distance = sqrt(reach.getDistanceSquared() + forward * forward)
+            val drop = sqrt((31f * 31f - distance * distance / 4f).coerceAtLeast(0f))
+            (arm + grip) * .5f + Offset(0f, drop)
+        }
+        limb(arm, elbow, grip)
+        val target = if (pull) hip + Offset(side * 8f, -17f) else shoulder + Offset(side * 4f, 6f)
+        link(target, arm + Offset(-side * 2f, 6f), 7f, SportCoral)
+        if (pull) {
+            val bend = bar + Offset(side * 40f, 0f)
+            link(bar, bend, 3f, chrome)
+            link(bend, grip + Offset(side * 7f, 2f), 4f, chrome)
+        }
+    }
+    if (pull) pad(Offset(82f, 115f), Offset(130f, 115f), 8f)
+}
+
+private fun DrawScope.legPress(t: Float) {
+    val hip = Offset(85f, 138f)
+    val shoulder = Offset(51f, 101f)
+    val ankle = hip + Offset(43f, -29f) + Offset(32f, -32f) * t
+    val sled = ankle + Offset(9f, -10f)
+    val across = Offset(1f, 1f)
+    link(Offset(209f, 34f), Offset(209f, 166f), 8f)
+    for (shift in listOf(0f, 9f)) {
+        link(Offset(84f, 158f + shift), Offset(209f, 33f + shift), 4f, chrome)
+    }
+    pad(Offset(39f, 98f), Offset(83f, 149f), 13f)
+    pad(Offset(83f, 149f), Offset(114f, 149f))
+    link(Offset(68f, 132f), Offset(68f, 166f), 8f)
+    link(sled - across * 25f, sled + across * 28f, 7f)
+    val plate = sled + across * 17f
+    drawCircle(seam, 16f, plate)
+    wheel(plate, 12f)
+    body(hip, shoulder, Offset(42f, 83f), LEG_PRESS_45_MACHINE)
+    legs(hip, joint(hip, ankle, 49f, -1f), ankle, ankle - across * 14f, -4f)
+    val grip = Offset(96f, 143f)
+    limb(shoulder, joint(shoulder, grip, 32f, 1f), grip)
+    wheel(grip, 4f)
+}
+
+private fun DrawScope.pushdown(t: Float) {
+    val hip = Offset(96f, 101f)
+    val shoulder = Offset(106f, 53f)
+    val elbow = Offset(104f, 84f)
+    val hand = elbow + polar(32f, -.48f + 1.95f * t)
+    stack(189f, t, Offset(151f, 19f), hand)
+    legs(hip, Offset(104f, 130f), Offset(92f, 159f), Offset(109f, 161f))
+    body(hip, shoulder, Offset(111f, 34f), CABLE_TRICEPS_PUSHDOWN)
+    limb(shoulder + depth, elbow + depth, hand + depth, color = far)
+    limb(shoulder, elbow, hand)
+    link(Offset(102f, 60f), Offset(101f, 77f), 6f, SportCoral)
+    link(hand - depth, hand + depth, 4f, chrome)
 }

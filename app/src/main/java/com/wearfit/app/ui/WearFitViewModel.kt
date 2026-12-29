@@ -1,5 +1,6 @@
 package com.wearfit.app.ui
 
+import com.wearfit.app.data.ai.UserTrainingProfile
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -138,6 +139,7 @@ class WearFitViewModel(
 
     private val _coachState = MutableStateFlow(
         CoachUiState(
+            userProfile = repository.getUserTrainingProfile(),
             apiKey = repository.getCoachApiKey(),
             modelId = repository.getCoachModelId()
         )
@@ -320,10 +322,28 @@ class WearFitViewModel(
         _snackbarMessage.value = "Configuração do Coach salva."
     }
 
+    private var profileRevision = 0
+
+    fun clearUserTrainingProfile() {
+        profileRevision++
+        repository.clearUserTrainingProfile()
+        _coachState.update { it.copy(userProfile = UserTrainingProfile()) }
+    }
+
+    private fun mergeProfile(update: UserTrainingProfile) {
+        val merged = _coachState.value.userProfile.mergedWith(update)
+        if (merged == _coachState.value.userProfile) return
+        repository.saveUserTrainingProfile(merged)
+        _coachState.update { it.copy(userProfile = merged) }
+    }
+
     fun sendCoachPrompt(rawPrompt: String) {
         val prompt = rawPrompt.trim()
         if (prompt.isEmpty() || _coachState.value.isLoading) return
 
+        val revision = profileRevision
+        val cues = WorkoutCoachParser.extractProfileFromUserText(prompt)
+        mergeProfile(cues)
         val previousMessages = _coachState.value.messages
         val historyTurns = previousMessages.map { CoachTurn(isUser = it.isUser, text = it.text) }
         val lastSplit = previousMessages.lastOrNull { it.split != null }?.split
@@ -341,11 +361,13 @@ class WearFitViewModel(
                 personas = allPersonas,
                 lastSuggestedSplit = lastSplit,
                 apiKey = current.apiKey,
-                modelId = current.modelId
+                modelId = current.modelId,
+                userProfile = current.userProfile
             )
+            if (revision == profileRevision) response.profileUpdate?.let(::mergeProfile)
 
             // Fallback smart builder when user asks for a specific muscle without matching a persona
-            if (response.split == null) {
+            if (response.split == null && cues.limitations == null) {
                 val muscleKey = WorkoutCoachParser.detectPrimaryMuscleFilter(prompt)
                 if (muscleKey != null) {
                     val catalogMatches = repository.searchCatalog(muscle = muscleKey).take(5)

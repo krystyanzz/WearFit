@@ -14,6 +14,50 @@ import java.net.URL
 
 object WorkoutCoachParser {
 
+    fun extractProfileFromUserText(text: String): UserTrainingProfile {
+        val norm = ExerciseCatalogFormatter.normalizeForSearch(text)
+        fun matches(terms: String) = Regex("""\b(?:$terms)\b""").containsMatchIn(norm)
+        val joints = listOf("joelho", "ombro", "lombar", "coluna", "punho", "cotovelo", "quadril")
+        return UserTrainingProfile(
+            goal = when {
+                matches("hipertrofia|ganhar massa|massa muscular|crescer") -> "Hipertrofia"
+                matches("emagrecimento|emagrecer|perder peso|secar") -> "Emagrecimento"
+                matches("forca|levantar mais peso") -> "Força"
+                matches("recomposicao|definir|definicao") -> "Definição"
+                else -> null
+            },
+            daysPerWeek = detectRequestedDaysCount(norm)?.takeIf { it in 3..6 },
+            experienceLevel = when {
+                matches("iniciante|comecando|nunca treinei") -> "Iniciante"
+                matches("intermediari[oa]") -> "Intermediário"
+                matches("avancad[oa]|anos de treino") -> "Avançado"
+                else -> null
+            },
+            equipmentFocus = when {
+                matches("maquinas?|polias?") -> "Máquinas e polias"
+                matches("halteres") -> "Halteres"
+                matches("casa") -> "Em casa"
+                matches("academia") -> "Máquinas e polias"
+                else -> null
+            },
+            limitations = if (matches("sem lesao|nenhuma limitacao|sem limitacoes|sem lesoes")) {
+                "Nenhuma"
+            } else {
+                joints.filter {
+                    matches("${it}s?") && !matches("(treino|exercicio|exercicios) (de|para) ${it}s?")
+                }.joinToString().ifBlank { null }
+            }
+        )
+    }
+
+    private fun parseProfile(json: JSONObject): UserTrainingProfile? {
+        fun field(key: String) = (json.opt(key) as? String)?.trim()?.takeIf { it.isNotBlank() }
+        return UserTrainingProfile(
+            field("goal"), json.optInt("daysPerWeek", 0).takeIf { it in 3..6 },
+            field("experienceLevel"), field("equipmentFocus"), field("limitations")
+        ).takeUnless { it.isEmpty }
+    }
+
     fun parseAiJson(rawContent: String): CoachResponse? {
         val cleaned = extractJsonObject(rawContent) ?: return null
         return try {
@@ -69,6 +113,7 @@ object WorkoutCoachParser {
                 reply = reply,
                 split = split,
                 usedRemoteAi = true,
+                profileUpdate = root.optJSONObject("profileUpdate")?.let(::parseProfile),
                 needsWebSearch = root.optBoolean("needsWebSearch", false)
             )
         } catch (_: Exception) {
@@ -110,7 +155,7 @@ object WorkoutCoachParser {
 
     fun detectRequestedDaysCount(prompt: String): Int? {
         val norm = ExerciseCatalogFormatter.normalizeForSearch(prompt)
-        val match = Regex("(\\d)\\s*(dias?|x|vezes)").find(norm) ?: return null
+        val match = Regex("""\b([2-6])\s*(dias?|x|vezes)\b""").find(norm) ?: return null
         return match.groupValues[1].toIntOrNull()?.takeIf { it in 2..6 }
     }
 
@@ -151,8 +196,11 @@ class WorkoutCoachService {
         personas: List<CoachPersona>,
         lastSuggestedSplit: CoachWorkoutSplit?,
         apiKey: String,
-        modelId: String = DEFAULT_FREE_MODEL
+        modelId: String = DEFAULT_FREE_MODEL,
+        userProfile: UserTrainingProfile = UserTrainingProfile()
     ): CoachResponse = withContext(Dispatchers.IO) {
+        val extracted = WorkoutCoachParser.extractProfileFromUserText(prompt)
+        val effectiveProfile = userProfile.mergedWith(extracted)
         val matchedPersona = CoachPersonaCatalog.findMatchingPersona(prompt, personas)
         val requestedDays = WorkoutCoachParser.detectRequestedDaysCount(prompt)
 
@@ -168,7 +216,7 @@ class WorkoutCoachService {
                 WebWorkoutResearcher.fetchWorkoutSnippets(prompt)
             } else ""
 
-            val userContext = CoachSplitComparator.summarizeUserPlansForPrompt(userPlans)
+            val userContext = effectiveProfile.toPromptContext() + "\n" + CoachSplitComparator.summarizeUserPlansForPrompt(userPlans)
             val baseReference = buildReferenceContext(matchedPersona, userPlans, initialWebSnippets)
 
             val modelsToTry = listOf(modelId.ifBlank { DEFAULT_FREE_MODEL }, FALLBACK_FREE_MODEL).distinct()
@@ -208,55 +256,54 @@ class WorkoutCoachService {
             }
         }
 
-        // 2) Conversational local fallback (always works offline/without API key):
-        //    a) Matched one of the 100 influencers -> compare with user's current split & converse!
+        fun local(reply: String, split: CoachWorkoutSplit? = null): CoachResponse {
+            val message = buildString {
+                append(reply)
+                effectiveProfile.limitations?.takeUnless { it == "Nenhuma" }?.let {
+                    append("\nAjuste carga e amplitude para evitar desconforto em $it.")
+                }
+                when {
+                    effectiveProfile.goal == null -> append("\nQual é seu objetivo com o treino?")
+                    effectiveProfile.daysPerWeek == null -> append("\nQuantos dias por semana você consegue treinar?")
+                }
+            }
+            return CoachResponse(message, split, profileUpdate = extracted.takeUnless { it.isEmpty })
+        }
+
         if (matchedPersona != null) {
             var split = matchedPersona.toWorkoutSplit()
-            if (requestedDays != null && requestedDays != split.days.size) {
-                split = CoachSplitComparator.adaptSplitToDays(split, requestedDays)
-            }
+            val days = requestedDays ?: effectiveProfile.daysPerWeek ?: split.days.size
+            val adapt = days != split.days.size
+            if (adapt) split = CoachSplitComparator.adaptSplitToDays(split, days)
             val comparison = CoachSplitComparator.compare(userPlans, split)
             val reply = CoachSplitComparator.buildConversationalReply(
                 personaName = matchedPersona.name,
                 tagline = matchedPersona.tagline,
                 comparison = comparison
             )
-            return@withContext CoachResponse(
-                reply = reply,
-                split = split.copy(comparison = comparison),
-                usedRemoteAi = false
-            )
+            val note = if (adapt) "Já adaptei para seus $days dias por semana. " else ""
+            return@withContext local(note + reply, split.copy(comparison = comparison))
         }
 
         //    b) Follow-up adaptation on the previous split in conversation (e.g., "adapta para 3 dias")
         if (lastSuggestedSplit != null && requestedDays != null) {
             val adapted = CoachSplitComparator.adaptSplitToDays(lastSuggestedSplit, requestedDays)
             val comparison = CoachSplitComparator.compare(userPlans, adapted)
-            val who = adapted.personaName ?: "sua carteira"
-            val reply = "Pronto! Adaptei a carteira de $who para $requestedDays dias mantendo o foco em máquinas e polias. Quer aplicar essa versão ou trocar algum exercício?"
-            return@withContext CoachResponse(
-                reply = reply,
-                split = adapted.copy(comparison = comparison),
-                usedRemoteAi = false
-            )
+            val who = adapted.personaName ?: "referência"
+            val reply = "Adaptei o treino de $who para $requestedDays dias." +
+                if (effectiveProfile.hasCoreInfo) " Quer aplicar essa versão ou trocar algum exercício?" else ""
+            return@withContext local(reply, adapted.copy(comparison = comparison))
         }
 
-        //    c) Conversational greeting or general question about user's current split
         val norm = ExerciseCatalogFormatter.normalizeForSearch(prompt)
-        if (norm.contains("meu treino") || norm.contains("minha ficha") || norm.contains("compar")) {
-            val reply = if (userPlans.isEmpty()) {
-                "Você ainda não tem fichas cadastradas. Me diga um atleta ou objetivo (ex.: Gracyanne, Cristiano Ronaldo, CBum ou hipertrofia 4 dias) que eu monto sua carteira completa."
-            } else {
-                "Hoje sua carteira tem ${userPlans.size} dias (${userPlans.joinToString(", ") { it.plan.name }}). Me diga com quem você quer comparar ou quantos dias por semana quer treinar!"
-            }
-            return@withContext CoachResponse(reply = reply, split = null, usedRemoteAi = false)
+        val reply = when {
+            norm.contains("meu treino") || norm.contains("minha ficha") || norm.contains("compar") ->
+                if (userPlans.isEmpty()) "Você ainda não tem fichas cadastradas."
+                else "Sua carteira tem ${userPlans.size} dias (${userPlans.joinToString { it.plan.name }})."
+            effectiveProfile.hasCoreInfo -> "Vou considerar ${effectiveProfile.goal?.lowercase()} em ${effectiveProfile.daysPerWeek} dias por semana. Qual atleta quer usar como referência?"
+            else -> "Vamos ajustar o treino à sua rotina."
         }
-
-        CoachResponse(
-            reply = "Me diga quem você quer usar como referência (ex.: Gracyanne, Cristiano Ronaldo, Ramon Dino, CBum) ou quantos dias por semana quer treinar, que eu comparo com a sua carteira atual e monto tudo focado em máquinas.",
-            split = null,
-            usedRemoteAi = false
-        )
+        local(reply)
     }
 
     private fun buildReferenceContext(
@@ -367,6 +414,10 @@ class WorkoutCoachService {
 
         private val SYSTEM_PROMPT = """
             Você é o Coach pessoal de musculação do app WearFit — humano, acolhedor, natural e experiente (converse como um personal trainer de verdade em PT-BR).
+            Use o perfil conhecido sem repetir perguntas. Aprenda o que falta naturalmente, com no máximo
+            duas perguntas curtas por vez, sem formulário. Não cite modelos, provedores ou símbolos decorativos.
+            Quando aprender algo novo nesta mensagem, inclua "profileUpdate" no JSON apenas com campos novos
+            ou corrigidos: goal, daysPerWeek (3 a 6), experienceLevel, equipmentFocus, limitations.
             Regras obrigatórias:
             1. Quando o usuário citar um atleta ou influenciador (ex.: Gracyanne, Cristiano Ronaldo, CBum, Virgínia), CONVERSE de verdade: compare a carteira real dele(a) (quantos dias tem, foco muscular) com a carteira atual do usuário (quantos dias tem e quais exercícios já têm em comum), e pergunte se ele quer aplicar a carteira completa ou adaptar para os dias que ele treina.
             2. Monte SEMPRE uma carteira completa multi-dia (3 a 6 dias) priorizando MÁQUINAS e POLIAS reais de academia (Leg Press, Hack 45°, Cadeira Extensora, Mesa/Cadeira Flexora, Supino Máquina, Crossover, Pulldown, Remada Máquina/Pulley, Rosca Scott Máquina, Tríceps Pulley, Cadeira Abdutora, Glúteo Coice na Polia, Máquina de Abdominal), mantendo pesos livres só quando fizer sentido.

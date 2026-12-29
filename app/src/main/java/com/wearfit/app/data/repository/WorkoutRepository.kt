@@ -1,5 +1,6 @@
 package com.wearfit.app.data.repository
 
+import com.wearfit.app.data.ai.UserTrainingProfile
 import android.content.Context
 import androidx.room.withTransaction
 import com.wearfit.app.data.local.WearFitDatabase
@@ -28,6 +29,28 @@ class WorkoutRepository(
         context.getSharedPreferences("wearfit_prefs", Context.MODE_PRIVATE)
     }
     private val coachPersonaCatalog by lazy { CoachPersonaCatalog(context) }
+
+    fun getUserTrainingProfile() = UserTrainingProfile(
+        goal = prefs.getString("profile.goal", null),
+        daysPerWeek = prefs.getInt("profile.days", 0).takeIf { it in 3..6 },
+        experienceLevel = prefs.getString("profile.level", null),
+        equipmentFocus = prefs.getString("profile.equipment", null),
+        limitations = prefs.getString("profile.limitations", null)
+    )
+
+    fun saveUserTrainingProfile(profile: UserTrainingProfile) {
+        prefs.edit()
+            .putString("profile.goal", profile.goal)
+            .putString("profile.level", profile.experienceLevel)
+            .putString("profile.equipment", profile.equipmentFocus)
+            .putString("profile.limitations", profile.limitations)
+            .apply {
+                if (profile.daysPerWeek == null) remove("profile.days")
+                else putInt("profile.days", profile.daysPerWeek)
+            }.apply()
+    }
+
+    fun clearUserTrainingProfile() = saveUserTrainingProfile(UserTrainingProfile())
 
     val plans: Flow<List<WorkoutPlanWithExercises>> = dao.observePlansWithExercises()
     val sessions: Flow<List<WorkoutSessionWithSets>> = dao.observeCompletedSessionsWithSets()

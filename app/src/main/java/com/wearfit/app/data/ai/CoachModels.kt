@@ -49,8 +49,44 @@ data class CoachResponse(
     val reply: String,
     val split: CoachWorkoutSplit? = null,
     val usedRemoteAi: Boolean = false,
-    val needsWebSearch: Boolean = false
+    val needsWebSearch: Boolean = false,
+    val profileUpdate: UserTrainingProfile? = null
 )
+
+@Immutable
+data class UserTrainingProfile(
+    val goal: String? = null,
+    val daysPerWeek: Int? = null,
+    val experienceLevel: String? = null,
+    val equipmentFocus: String? = null,
+    val limitations: String? = null
+) {
+    val isEmpty get() = daysPerWeek == null &&
+        listOf(goal, experienceLevel, equipmentFocus, limitations).all { it.isNullOrBlank() }
+    val hasCoreInfo get() = goal != null && daysPerWeek != null
+
+    fun mergedWith(other: UserTrainingProfile) = UserTrainingProfile(
+        other.goal?.takeIf { it.isNotBlank() } ?: goal,
+        other.daysPerWeek ?: daysPerWeek,
+        other.experienceLevel?.takeIf { it.isNotBlank() } ?: experienceLevel,
+        other.equipmentFocus?.takeIf { it.isNotBlank() } ?: equipmentFocus,
+        other.limitations?.takeIf { it.isNotBlank() } ?: limitations
+    )
+
+    fun toDisplayChips() = listOfNotNull(
+        daysPerWeek?.let { "${it}d/sem" }, goal, experienceLevel,
+        equipmentFocus?.replace("Máquinas e polias", "Máquinas"),
+        limitations?.let { if (it == "Nenhuma") "Sem limitações" else "Cuidado: $it" }
+    ).filter { it.isNotBlank() }
+
+    fun toPromptContext(): String {
+        val fields = mapOf("objetivo" to goal, "dias/semana" to daysPerWeek?.toString(),
+            "nível" to experienceLevel, "equipamento" to equipmentFocus, "limitações" to limitations)
+        val (missing, known) = fields.entries.partition { it.value.isNullOrBlank() }
+        return "Perfil conhecido: " + known.joinToString { "${it.key}=${it.value}" }.ifEmpty { "nenhum" } +
+            ". Falta saber: " + missing.joinToString { it.key }.ifEmpty { "nada" }
+    }
+}
 
 object CoachSplitComparator {
 

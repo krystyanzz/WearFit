@@ -126,8 +126,14 @@ fun ExerciseMotionPlayer(
                 Text(if (paused) "Retomar" else "Pausar", color = SecondarySteel)
             }
         }
+        Canvas(Modifier.fillMaxWidth().height(2.5.dp)) {
+            drawRect(GraphiteOutline)
+            drawRect(SportCoral, size = size.copy(width = size.width * (elapsed / 4_000_000_000f)))
+        }
         Row(Modifier.padding(bottom = 12.dp).height(178.dp), verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.weight(3f).fillMaxHeight().semantics { contentDescription = exerciseName }) {
+                val floor = size.height * .94f
+                drawLine(GraphiteOutline, Offset(0f, floor), Offset(size.width, floor), 1.dp.toPx())
                 val seconds = elapsed / 1_000_000_000f
                 val progress = when {
                     seconds < 2f -> seconds / 2
